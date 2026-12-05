@@ -1,6 +1,8 @@
 # #1085: unimplemented ode45/ode23 options error
 
-`ode45` and `ode23` take an options structure as the fourth argument ([ode45](https://www.mathworks.com/help/matlab/ref/ode45.html), [ode23](https://www.mathworks.com/help/matlab/ref/ode23.html)). [odeset](https://www.mathworks.com/help/matlab/ref/odeset.html) stores the field list. This slice does not add Events, Mass, or stiff solvers (#1088, #1089, #1090). It stops the solver from ignoring a value it does not apply.
+`ode45` and `ode23` take an options structure as the fourth argument ([ode45](https://www.mathworks.com/help/matlab/ref/ode45.html), [ode23](https://www.mathworks.com/help/matlab/ref/ode23.html)). [odeset](https://www.mathworks.com/help/matlab/ref/odeset.html) stores the field list. This slice does not add Mass or stiff solvers (#1089, #1090). It stops the solver from ignoring a value it does not apply.
+
+**Events (#1088).** A legal function handle is located, not rejected. See [ISSUE-1088](ISSUE-1088-ode-events.md). `[]` is still no events. A nonempty Events value that is not a function handle is `OpenMATLAB:<solver>:InvalidEvent`. The table below is every other field. `Mass` is still reported before the other unimplemented fields, including when Events is set beside them.
 
 The public pages do not publish an identifier for “this solver has not implemented that option”, because MATLAB implements the options. The error id is therefore `OpenMATLAB:ode45:UnsupportedOption` or `OpenMATLAB:ode23:UnsupportedOption`. A fourth argument that is neither a structure nor empty is `OpenMATLAB:<solver>:OptionsNotStructure`.
 
@@ -12,11 +14,11 @@ The public pages do not publish an identifier for “this solver has not impleme
 |---|---|---|
 | `RelTol`, `AbsTol`, `Refine`, `MaxStep`, `InitialStep` | one set value, or several case spellings that agree | spellings that disagree |
 | `NormControl`, `Stats`, `BDF`, `Vectorized`, `JConstant` | every case spelling is `[]` or `'off'` / `"off"` | any other value |
-| `Events`, `Mass`, `NonNegative`, `OutputFcn`, `OutputSel`, `Jacobian`, `JPattern`, `MaxOrder`, `MassSingular`, `MStateDependence`, `MvPattern`, `InitialSlope` | every case spelling is `[]` or blank text | any other value |
+| `Mass`, `NonNegative`, `OutputFcn`, `OutputSel`, `Jacobian`, `JPattern`, `MaxOrder`, `MassSingular`, `MStateDependence`, `MvPattern`, `InitialSlope` | every case spelling is `[]` or blank text | any other value |
 
 `'off'` is accepted only for those five switches. It is the path the solver already takes. No other unimplemented field has an off spelling: a set value is an error even when the text is `'off'` or `'no'`.
 
-`Events` and `Mass` are reported before the other unimplemented fields when several are set. A function handle is never treated as empty.
+`Mass` is reported before the other unimplemented fields when several are set. A function handle is never treated as empty. Events is not in this rejection list (#1088).
 
 Struct field names are case-sensitive, so `odeset` can leave canonical `Events` set to `[]` while `o.events` holds a function handle. Every field whose name matches the option, ignoring case, is read. An empty spelling does not hide another. Two set spellings of an applied option that differ raise `OpenMATLAB:<solver>:AmbiguousOption`.
 

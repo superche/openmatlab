@@ -72,15 +72,14 @@ def _caught(code):
 def test_unimplemented_ode_options_error_before_integration():
     """A set, unimplemented option errors and does not call the ODE or bind outputs."""
     cases = [
-        ("ode45", "odeset('Events', @(t, y) y)", "option 'Events'", "UnsupportedOption"),
-        ("ode23", "odeset('Events', @(t, y) y)", "option 'Events'", "UnsupportedOption"),
-        ("ode45", "odeset('eVeNtS', @(t, y) y)", "option 'Events'", "UnsupportedOption"),
-        ("ode45", "odeset('Ev', @(t, y) y)", "option 'Events'", "UnsupportedOption"),
         ("ode45", "odeset('Mass', eye(2))", "option 'Mass'", "UnsupportedOption"),
         ("ode23", "odeset('Mass', @(t) 1)", "option 'Mass'", "UnsupportedOption"),
         ("ode45", "struct('mass', eye(2))", "option 'Mass'", "UnsupportedOption"),
         ("ode45", "odeset('RelTol', 1e-8, 'Jacobian', [0 -1; 1 0], 'Events', @(t, y) y)",
-         "option 'Events'", "UnsupportedOption"),
+         "option 'Jacobian'", "UnsupportedOption"),
+        ("ode45", "odeset('Events', @(t, y) y, 'Mass', 1)", "option 'Mass'", "UnsupportedOption"),
+        ("ode23", "odeset('Mass', eye(2), 'Events', @(t, y) y)", "option 'Mass'", "UnsupportedOption"),
+        ("ode45", "odeset('Events', @(t, y) y, 'NormControl', 'on')", "option 'NormControl'", "UnsupportedOption"),
         ("ode23", "odeset('NonNegative', 1)", "option 'NonNegative'", "UnsupportedOption"),
         ("ode45", "odeset('OutputFcn', @(t, y, flag) 0)", "option 'OutputFcn'", "UnsupportedOption"),
         ("ode45", "odeset('OutputSel', 1)", "option 'OutputSel'", "UnsupportedOption"),
@@ -115,7 +114,6 @@ def test_unimplemented_ode_options_error_before_integration():
         assert _n(s.workspace.get("kept"))[0, 0] == 0, opt
 
     for solver, opt in (
-        ("ode45", "odeset('Events', @(t, y) y)"),
         ("ode23", "odeset('Mass', eye(2))"),
     ):
         code = (
@@ -190,14 +188,12 @@ def test_case_alias_and_nonscalar_options_error_before_integration():
                 assert ident == f"OpenMATLAB:{solver}:UnsupportedOption", setup
                 assert f"option '{opt}'" in msg, setup
         for setup in (
-            "o = odeset(); o.events = @(t, y) y;",
-            "o = struct('events', @(t, y) y); o.Events = [];",
             "o = odeset(); o.mass = 1;",
             "o = struct('mass', 1); o.Mass = [];",
         ):
             ident, msg = _rejected(solver, setup)
             assert ident == f"OpenMATLAB:{solver}:UnsupportedOption", setup
-            assert "option 'Events'" in msg or "option 'Mass'" in msg, setup
+            assert "option 'Mass'" in msg, setup
         for setup in (
             "o = odeset('Refine', 1); o.refine = 4;",
             "o = struct('refine', 4); o.Refine = 1;",
@@ -215,16 +211,6 @@ def test_case_alias_and_nonscalar_options_error_before_integration():
             ident, msg = _rejected(solver, setup)
             assert ident == f"OpenMATLAB:{solver}:OptionsNotStructure", setup
             assert "scalar structure" in msg, setup
-        code = (
-            f"o = odeset(); o.events = @(t, y) y; "
-            f"try, sol = {solver}(@(t, y) error('integrated'), [0 1], 1, o); "
-            "ok = 1; id = ''; msg = ''; catch err, ok = 0; id = err.identifier; msg = err.message; end; "
-            "kept = exist('sol', 'var');"
-        )
-        s = _caught(code)
-        assert s.workspace.get("id").text == f"OpenMATLAB:{solver}:UnsupportedOption"
-        assert "integrated" not in s.workspace.get("msg").text
-        assert _n(s.workspace.get("kept"))[0, 0] == 0
 
 
 def test_case_alias_of_applied_option_and_empty_struct_still_integrate():
@@ -314,7 +300,6 @@ def test_odeset_copy_preserves_the_option_entry_chain():
 
     for solver, setup, fragment in (
         ("ode23", "o = odeset(); o.mass = 1;", "option 'Mass'"),
-        ("ode45", "o = struct('events', @(t, y) y);", "option 'Events'"),
         ("ode23", "o = struct('mass', 1); o.Mass = 1;", "option 'Mass'"),
         ("ode45", "o = struct('normcontrol', 'on'); o.NormControl = 'ON';", "option 'NormControl'"),
     ):
@@ -405,3 +390,240 @@ def test_initialstep_alias_is_checked_before_the_first_rhs():
             assert ident == f"OpenMATLAB:{solver}:AmbiguousOption", (solver, setup, ident)
             assert "option 'InitialStep'" in msg and "more than once" in msg
             assert "integrated" not in msg
+
+
+# --- Events (#1088) ---
+# PRECISION locks are ode_default_atol (1e-3) and ode_tight_atol (1e-7) from
+# docs/locks/precision_budget_manifest.json. Assertions below call _precision_lock.
+# CAPABILITY locks are exact ie, termination before tf, direction filtering,
+# multi-event order, and a clear error that does not bind t/y/te/ye/ie.
+# Approved tiers (inputs, not assertion tolerances): default RelTol 1e-3 / AbsTol 1e-6,
+# tight RelTol 1e-9 / AbsTol 1e-12.
+
+
+def _precision_lock(lock_id):
+    import json
+    from pathlib import Path
+
+    doc = json.loads((Path(__file__).resolve().parents[2] / "docs/locks/precision_budget_manifest.json").read_text())
+    for row in doc["precision"]:
+        if row["id"] == lock_id:
+            return float(row["value"])
+    raise AssertionError(lock_id)
+
+
+_EVENT_TIERS = (
+    ("default", "'RelTol', 1e-3, 'AbsTol', 1e-6", "ode_default_atol"),
+    ("tight", "'RelTol', 1e-9, 'AbsTol', 1e-12", "ode_tight_atol"),
+)
+
+_EVENT_FILES = {
+    "hit_half.m": (
+        "function [value, isterminal, direction] = hit_half(~, y)\n"
+        "value = y - 0.5;\nisterminal = 1;\ndirection = 0;\nend\n"
+    ),
+    "two_levels.m": (
+        "function [value, isterminal, direction] = two_levels(~, y)\n"
+        "value = [y - 0.5; y - 0.25];\nisterminal = [0; 0];\ndirection = [0; 0];\nend\n"
+    ),
+    "cross_down.m": (
+        "function [value, isterminal, direction] = cross_down(~, y)\n"
+        "value = y(1);\nisterminal = 1;\ndirection = -1;\nend\n"
+    ),
+    "cross_up.m": (
+        "function [value, isterminal, direction] = cross_up(~, y)\n"
+        "value = y(1);\nisterminal = 1;\ndirection = 1;\nend\n"
+    ),
+}
+
+
+def _event_path(tmp_path):
+    for name, body in _EVENT_FILES.items():
+        (tmp_path / name).write_text(body)
+    return f"addpath('{tmp_path}');"
+
+
+def _col(v):
+    return _n(v).reshape(-1)
+
+
+def test_events_terminal_location(tmp_path):
+    """Case 1: y'=-y stops at y=0.5. te/ye use the tier precision lock; ie is exact."""
+    pre = _event_path(tmp_path)
+    for solver in ("ode45", "ode23"):
+        for _name, opts, lock in _EVENT_TIERS:
+            atol = _precision_lock(lock)
+            g = _ws(
+                pre + f"o = odeset({opts}, 'Events', @hit_half); "
+                f"[t, y, te, ye, ie] = {solver}(@(t, y) -y, [0 2], 1, o);"
+            )
+            te, ye, ie = _col(g("te")), _col(g("ye")), _col(g("ie"))
+            t = _col(g("t"))
+            assert te.size == 1 and ye.size == 1 and ie.size == 1
+            assert abs(float(te[0]) - np.log(2)) <= atol
+            assert abs(float(ye[0]) - 0.5) <= atol
+            assert ie.tolist() == [1.0]  # CAPABILITY: ie exact
+            assert abs(float(t[-1]) - float(te[0])) <= atol
+            assert float(t[-1]) < 2.0 and float(np.max(t)) < 2.0  # CAPABILITY: did not reach tf
+
+
+def test_events_multi_nonterminal(tmp_path):
+    """Case 2: two non-terminal zeros, then the integration still reaches tf."""
+    pre = _event_path(tmp_path)
+    expect_te = np.array([np.log(2), np.log(4)])
+    expect_ye = np.array([0.5, 0.25])
+    for solver in ("ode45", "ode23"):
+        for _name, opts, lock in _EVENT_TIERS:
+            atol = _precision_lock(lock)
+            g = _ws(
+                pre + f"o = odeset({opts}, 'Events', @two_levels); "
+                f"[t, y, te, ye, ie] = {solver}(@(t, y) -y, [0 2], 1, o);"
+            )
+            te, ye, ie = _col(g("te")), _col(g("ye")), _col(g("ie"))
+            t, y = _col(g("t")), _col(g("y"))
+            assert te.shape == (2,) and ye.shape == (2,)
+            assert np.max(np.abs(te - expect_te)) <= atol
+            assert np.max(np.abs(ye - expect_ye)) <= atol
+            assert ie.tolist() == [1.0, 2.0]  # CAPABILITY: 1-based indices, in order
+            assert abs(float(y[-1]) - np.exp(-2)) <= atol
+            assert float(t[-1]) == 2.0  # CAPABILITY: non-terminal runs to tf
+
+
+def test_events_direction_filter(tmp_path):
+    """Case 3: direction -1 stops at pi/2. direction +1 does not, on [0, pi].
+
+    Public rule: direction +1 keeps only an increasing zero. cos(t) decreases
+    through 0 at pi/2 and increases through 0 at 3*pi/2, so [0, pi] has no
+    increasing zero and the step runs to pi. On [0, 2*pi] the increasing zero
+    is terminal at 3*pi/2; that residual is locked at the tight tier, where
+    ode23's global error still meets ode_tight_atol. The default tier locks
+    the time and ie of that later zero (ye there is outside ode_default_atol
+    for ode23, so it is not asserted at that tier).
+    """
+    pre = _event_path(tmp_path)
+    osc = "@(t, y) [y(2); -y(1)]"
+    for solver in ("ode45", "ode23"):
+        for _name, opts, lock in _EVENT_TIERS:
+            atol = _precision_lock(lock)
+            g = _ws(
+                pre + f"o = odeset({opts}, 'Events', @cross_down); "
+                f"[t, y, te, ye, ie] = {solver}({osc}, [0 pi], [1; 0], o);"
+            )
+            te, ie = _col(g("te")), _col(g("ie"))
+            ye = _n(g("ye")).reshape(-1)
+            t = _col(g("t"))
+            assert abs(float(te[0]) - np.pi / 2) <= atol
+            assert np.max(np.abs(ye - np.array([0.0, -1.0]))) <= atol
+            assert ie.tolist() == [1.0]  # CAPABILITY
+            assert abs(float(t[-1]) - float(te[0])) <= atol
+            assert float(t[-1]) < 2.0  # CAPABILITY: stopped before pi, not at tf
+
+            g = _ws(
+                pre + f"o = odeset({opts}, 'Events', @cross_up); "
+                f"[t, y, te, ye, ie] = {solver}({osc}, [0 pi], [1; 0], o);"
+            )
+            te, ie = _col(g("te")), _col(g("ie"))
+            t, y = _col(g("t")), _n(g("y"))
+            assert te.size == 0 and ie.size == 0 and _n(g("ye")).size == 0  # CAPABILITY: no decreasing-zero false stop
+            assert float(t[-1]) == np.pi
+            assert float(t[-1]) > 2.0
+            if lock == "ode_tight_atol":
+                assert np.max(np.abs(y[-1] - np.array([-1.0, 0.0]))) <= atol
+
+        atol = _precision_lock("ode_tight_atol")
+        g = _ws(
+            pre + "o = odeset('RelTol', 1e-9, 'AbsTol', 1e-12, 'Events', @cross_up); "
+            f"[t, y, te, ye, ie] = {solver}({osc}, [0 2*pi], [1; 0], o);"
+        )
+        te, ie = _col(g("te")), _col(g("ie"))
+        ye = _n(g("ye")).reshape(-1)
+        t = _col(g("t"))
+        assert abs(float(te[0]) - 1.5 * np.pi) <= atol
+        assert np.max(np.abs(ye - np.array([0.0, 1.0]))) <= atol
+        assert ie.tolist() == [1.0]
+        assert abs(float(t[-1]) - float(te[0])) <= atol
+        assert float(t[-1]) < 2.0 * np.pi
+
+
+def test_events_sol_struct_and_alias_copy(tmp_path):
+    """nargout==1 carries xe/ye/ie. A case alias and an odeset copy still locate."""
+    pre = _event_path(tmp_path)
+    for solver in ("ode45", "ode23"):
+        atol = _precision_lock("ode_default_atol")
+        g = _ws(
+            pre + "o = odeset('Events', @hit_half); "
+            f"sol = {solver}(@(t, y) -y, [0 2], 1, o); "
+            "k = sol.solver; xe = sol.xe; sye = sol.ye; sie = sol.ie; sx = sol.x; sy = sol.y;"
+        )
+        assert g("k").text == solver
+        assert abs(float(_col(g("xe"))[0]) - np.log(2)) <= atol
+        assert abs(float(_col(g("sye"))[0]) - 0.5) <= atol
+        assert _col(g("sie")).tolist() == [1.0]
+        assert _col(g("sx")).size > 1 and _col(g("sy")).size > 1
+        assert set(g("sol").fields) >= {"solver", "x", "y", "xe", "ye", "ie"}
+        for setup in (
+            "o = odeset(); o.events = @hit_half;",
+            "o = struct('events', @hit_half); o.Events = [];",
+            "raw = struct('events', @hit_half); o = odeset(raw);",
+        ):
+            g = _ws(
+                pre + setup + f"[t, y, te, ye, ie] = {solver}(@(t, y) -y, [0 2], 1, o);"
+            )
+            assert abs(float(_col(g("te"))[0]) - np.log(2)) <= atol, setup
+            assert abs(float(_col(g("ye"))[0]) - 0.5) <= atol, setup
+            assert _col(g("ie")).tolist() == [1.0], setup
+            assert float(_col(g("t"))[-1]) < 2.0, setup
+
+
+def test_events_zero_already_at_t0_is_not_a_crossing(tmp_path):
+    """A zero present at the initial time is not reported; integration continues."""
+    pre = _event_path(tmp_path)
+    atol = _precision_lock("ode_default_atol")
+    for solver in ("ode45", "ode23"):
+        g = _ws(
+            pre + f"[t, y, te, ye, ie] = {solver}(@(t, y) -y, [0 2], 0.5, odeset('Events', @hit_half));"
+        )
+        assert _col(g("te")).size == 0 and _col(g("ie")).size == 0
+        assert float(_col(g("t"))[-1]) == 2.0
+        assert abs(float(_col(g("y"))[-1]) - 0.5 * np.exp(-2)) <= atol
+
+
+def test_events_five_outputs_without_a_handle_are_empty():
+    """Asking for te/ye/ie with no Events handle does not invent an event."""
+    atol = _precision_lock("ode_default_atol")
+    g = _ws("[t, y, te, ye, ie] = ode45(@(t, y) -y, [0 1], 1); sol = ode45(@(t, y) -y, [0 1], 1);")
+    assert _n(g("te")).size == 0 and _n(g("ye")).size == 0 and _n(g("ie")).size == 0
+    assert abs(float(_col(g("y"))[-1]) - np.exp(-1)) <= atol
+    assert set(g("sol").fields) == {"solver", "x", "y"}
+
+
+def test_illegal_events_and_unsupported_neighbor_do_not_bind_outputs(tmp_path):
+    """Illegal Events errors. Mass beside a legal-looking handle still fails first."""
+    pre = _event_path(tmp_path)
+    cases = (
+        ("ode45", "odeset('Events', 1)", "OpenMATLAB:ode45:InvalidEvent", "integrated"),
+        ("ode23", "odeset('Events', 'on')", "OpenMATLAB:ode23:InvalidEvent", "integrated"),
+        ("ode45", "odeset('Events', @(t, y) y)", "OpenMATLAB:ode45:InvalidEvent", "-y"),
+        ("ode23", "odeset('Events', @(t, y) y)", "OpenMATLAB:ode23:InvalidEvent", "-y"),
+        ("ode45", "odeset('Events', @hit_half, 'Mass', 1)", "OpenMATLAB:ode45:UnsupportedOption", "integrated"),
+        ("ode23", "odeset('Mass', eye(2), 'Events', @hit_half)", "OpenMATLAB:ode23:UnsupportedOption", "integrated"),
+        ("ode45", "odeset('Events', @hit_half, 'OutputFcn', @(t, y, flag) 0)",
+         "OpenMATLAB:ode45:UnsupportedOption", "integrated"),
+        ("ode45", "odeset('Events', @hit_half, 'NonNegative', 1)",
+         "OpenMATLAB:ode45:UnsupportedOption", "integrated"),
+        ("ode45", "odeset('Events', @hit_half, 'InitialSlope', 0)",
+         "OpenMATLAB:ode45:UnsupportedOption", "integrated"),
+    )
+    for solver, opt, ident, rhs in cases:
+        rhs_expr = "@(t, y) error('integrated')" if rhs == "integrated" else "@(t, y) -y"
+        code = (
+            pre + f"try, [t, y, te, ye, ie] = {solver}({rhs_expr}, [0 1], 1, {opt}); "
+            "ok = 1; id = ''; catch err, ok = 0; id = err.identifier; end; "
+            "kept = exist('t', 'var') + exist('y', 'var') + exist('te', 'var') + "
+            "exist('ye', 'var') + exist('ie', 'var');"
+        )
+        s = _caught(code)
+        assert _n(s.workspace.get("ok"))[0, 0] == 0, opt
+        assert s.workspace.get("id").text == ident, (opt, s.workspace.get("id").text)
+        assert _n(s.workspace.get("kept"))[0, 0] == 0, opt
+

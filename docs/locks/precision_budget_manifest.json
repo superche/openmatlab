@@ -1,0 +1,117 @@
+{
+  "transcribed_from": "afcd9482b4d0793f00be327f42c4edc31e7de5c1",
+  "note": "Precision locks and budget locks only. Capability locks (event location, exact ie, termination, direction) are not in this file. SHA-256 of these bytes is docs/locks/precision_budget_manifest.sha256.",
+  "precision": [
+    {
+      "id": "ode_default_atol",
+      "kind": "precision",
+      "value": 0.001,
+      "token": "1e-3",
+      "file": "tests/unit/test_ode_quad_opt.py",
+      "feature_token_file": "features/ode_quad_opt.feature",
+      "fragments": [
+        "abs(y[-1, 0] - 3 * np.exp(-2)) < 1e-3",
+        "abs(_n(g(\"z\"))[-1, 0] - 3 * np.exp(-2)) < 1e-3",
+        "atol=1e-3",
+        "abs(_n(g(\"yb\"))[-1, 0] - 1) < 1e-3",
+        "abs(_n(g(\"z\"))[-1, 0] - np.exp(-1)) < 1e-3"
+      ]
+    },
+    {
+      "id": "ode_tight_atol",
+      "kind": "precision",
+      "value": 1e-07,
+      "token": "1e-7",
+      "file": "tests/unit/test_ode_quad_opt.py",
+      "fragments": [
+        "abs(y[-1, 0] - 1) < 1e-7",
+        "abs(y[-1, 1]) < 1e-7"
+      ]
+    },
+    {
+      "id": "ode_step_atol",
+      "kind": "precision",
+      "value": 1e-05,
+      "token": "1e-5",
+      "file": "tests/unit/test_ode_quad_opt.py",
+      "fragments": [
+        "abs(y5[-1, 0] - np.exp(-1)) < 1e-5",
+        "abs(_n(g(\"py\"))[0, 0] - np.exp(-1)) < 1e-5"
+      ]
+    },
+    {
+      "id": "integral_atol",
+      "kind": "precision",
+      "value": 1e-08,
+      "token": "1e-8",
+      "file": "tests/unit/test_ode_quad_opt.py",
+      "fragments": [
+        "atol=1e-8",
+        "abs(_n(g(\"b\"))[0, 0] - 0.5) < 1e-8",
+        "abs(_n(g(\"d\"))[0, 0] - np.pi / 2) < 1e-8",
+        "abs(_n(g(\"e\"))[0, 0] - 4) < 1e-8",
+        "abs(_n(g(\"f\"))[0, 0] + 4) < 1e-8",
+        "abs(_n(g(\"x2\"))[0, 0] - 1 / 3) < 1e-8"
+      ]
+    },
+    {
+      "id": "quad_fminsearch_atol",
+      "kind": "precision",
+      "value": 1e-06,
+      "token": "1e-6",
+      "file": "tests/unit/test_ode_quad_opt.py",
+      "fragments": [
+        "abs(_n(g(\"c\"))[0, 0] - 1) < 1e-6",
+        "np.max(np.abs(_n(g(\"p\")) - [[3, 1]])) < 1e-6"
+      ]
+    },
+    {
+      "id": "fminbnd_atol",
+      "kind": "precision",
+      "value": 0.0001,
+      "token": "1e-4",
+      "file": "tests/unit/test_ode_quad_opt.py",
+      "fragments": [
+        "abs(_n(g(\"x\"))[0, 0] - 2) < 1e-4"
+      ]
+    }
+  ],
+  "budget": [
+    {
+      "id": "corpus_default_timeout_s",
+      "kind": "budget",
+      "value": 20.0,
+      "source": "openmatlab.qa.corpus.pipeline.DEFAULT_CORPUS_TIMEOUT"
+    },
+    {
+      "id": "corpus_marker_sizes_floor_s",
+      "kind": "budget",
+      "value": 60.0,
+      "source": "openmatlab.qa.corpus.pipeline.ENTRY_TIMEOUT_FLOOR['matlab2tikz/ACID/005_markerSizes2']"
+    },
+    {
+      "id": "corpus_runner_default_timeout_s",
+      "kind": "budget",
+      "value": 30.0,
+      "source": "openmatlab.qa.corpus.runner.DEFAULT_TIMEOUT"
+    },
+    {
+      "id": "corpus_baseline_sha256",
+      "kind": "budget",
+      "value": "e0f11588fa604e97e433ae84f5d49b9f6e1cff3c198b2466aafc9cd9c0453bb6",
+      "source": "docs/corpus/results.json"
+    },
+    {
+      "id": "corpus_baseline_timeout_s",
+      "kind": "budget",
+      "value": 20.0,
+      "source": "docs/corpus/results.json timeout"
+    },
+    {
+      "id": "corpus_baseline_commit",
+      "kind": "budget",
+      "value": "5d9513a4974fde8fa54340fcf11c21b57defcc11",
+      "source": "docs/corpus/results.json commit"
+    }
+  ]
+}

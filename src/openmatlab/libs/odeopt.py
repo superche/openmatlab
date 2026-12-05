@@ -9,8 +9,11 @@ golden-section + parabolic Brent), quad (adaptive Simpson), integral2
 (iterated adaptive Gauss-Kronrod, y-limits may be functions of x), and
 integral 'ArrayValued' (vector Gauss-Kronrod). Other integral calls delegate to
 the core implementation. ode45 and ode23 apply RelTol, AbsTol, Refine, MaxStep,
-and InitialStep. Any other nonempty odeset field is an error before the step
-loop (#1085), including a second case spelling and a nonscalar structure.
+and InitialStep. A legal Events handle is located on the step's cubic Hermite
+extension (#1088): a zero of value, kept only in the requested direction, stops
+the integration when isterminal is set, and is returned as te/ye/ie. Any other
+nonempty odeset field is an error before the step loop (#1085), including a
+second case spelling and a nonscalar structure.
 odeset itself uses that same shape and alias rule when it copies an old
 structure, so a later element or an earlier spelling cannot disappear before
 the solver sees it. An explicit name-value pair still overwrites, including [].
@@ -196,14 +199,14 @@ def _opt(s, name, default):
     return default
 
 
-# Applied options are read by the step loop. Any other nonempty ODE_FIELDS value
-# is refused before f(t, y) is called. Only the five switches below treat 'off'
-# as that same path. Every other unimplemented field must be empty. Public
-# odeset/ode45 pages name the fields and do not publish an identifier for this
-# gap, so the id is OpenMATLAB's.
+# Applied options are read by the step loop. Events is located (#1088), not
+# refused. Any other nonempty ODE_FIELDS value is refused before f(t, y) is
+# called. Only the five switches below treat 'off' as that same path. Every
+# other unimplemented field must be empty. Public odeset/ode45 pages name the
+# fields and do not publish an identifier for this gap, so the id is OpenMATLAB's.
 _APPLIED_OPTIONS = frozenset({"AbsTol", "InitialStep", "MaxStep", "Refine", "RelTol"})
 _OFF_DEFAULT_OPTIONS = frozenset({"BDF", "JConstant", "NormControl", "Stats", "Vectorized"})
-_OPTION_CHECK_ORDER = ("Events", "Mass") + tuple(
+_OPTION_CHECK_ORDER = ("Mass",) + tuple(
     f for f in ODE_FIELDS if f not in _APPLIED_OPTIONS and f not in ("Events", "Mass")
 )
 
@@ -384,6 +387,119 @@ def _hermite(t0, y0, f0, t1, y1, f1, t):
     return h00 * y0 + h10 * h * f0 + h01 * y1 + h11 * h * f1
 
 
+def _events_handle(name, opts):
+    """The Events function handle, or None when every spelling is empty.
+
+    Runs after unimplemented options are rejected, so Mass and the other
+    unsupported fields still fail first. A non-handle is not a legal event
+    function. Two set spellings that differ are AmbiguousOption.
+    """
+    if opts is None:
+        return None
+    chosen = _distinct_set_value(name, opts, "Events")
+    if chosen is None:
+        return None
+    if not _is_function_handle(chosen):
+        raise _err(
+            f"{name}: Events must be a function handle.",
+            f"OpenMATLAB:{name}:InvalidEvent",
+        )
+    return chosen
+
+
+def _eval_events(name, fh, t, y):
+    """Call ``[value, isterminal, direction] = events(t, y)``."""
+    from openmatlab.runtime.evaluator import EvalError
+
+    ident = f"OpenMATLAB:{name}:InvalidEvent"
+    try:
+        out = fh.call(
+            [_nd(np.array([[float(t)]])), _nd(np.asarray(y, dtype=float).reshape(-1, 1))],
+            nargout=3,
+        )
+    except EvalError:
+        raise
+    except Exception as exc:
+        raise _err(f"{name}: Events function failed ({type(exc).__name__}).", ident) from None
+    if len(out) != 3:
+        raise _err(
+            f"{name}: Events function must return [value, isterminal, direction].",
+            ident,
+        )
+
+    def vec(v, label):
+        buf = getattr(v, "backend_buffer", None)
+        if not callable(buf):
+            raise _err(f"{name}: Events {label} must be a real vector.", ident)
+        try:
+            a = np.asarray(buf())
+        except (TypeError, ValueError):
+            raise _err(f"{name}: Events {label} must be a real vector.", ident) from None
+        if np.iscomplexobj(a):
+            raise _err(f"{name}: Events {label} must be real.", ident)
+        a = np.asarray(a, dtype=float).reshape(-1)
+        if a.size == 0 or not np.all(np.isfinite(a)):
+            raise _err(f"{name}: Events {label} must be a finite vector.", ident)
+        return a
+
+    value = vec(out[0], "value")
+    terminal = vec(out[1], "isterminal")
+    direc = vec(out[2], "direction")
+    if terminal.size != value.size or direc.size != value.size:
+        raise _err(
+            f"{name}: Events isterminal and direction must have the same length as value.",
+            ident,
+        )
+    return value, terminal, direc
+
+
+def _event_crossing(v0, v1, direction):
+    """A new zero of one component inside the step, in the requested direction.
+
+    A zero already sitting on the left end, including at the initial time, is
+    not a crossing. ``direction > 0`` keeps an increasing zero, ``< 0`` a
+    decreasing zero, and ``0`` keeps both. Published event location watches for
+    a sign change of the event function.
+    """
+    if not (np.isfinite(v0) and np.isfinite(v1)) or v0 == 0.0:
+        return False
+    if v1 != 0.0 and v0 * v1 > 0.0:
+        return False
+    increasing = v0 < 0.0
+    if direction > 0.0:
+        return increasing
+    if direction < 0.0:
+        return not increasing
+    return True
+
+
+def _locate_event(name, fh, index, t0, y0, f0, t1, y1, f1, v0, v1):
+    """Bisect one event component on the cubic Hermite extension of an accepted step."""
+    ident = f"OpenMATLAB:{name}:InvalidEvent"
+    if v1 == 0.0:
+        return float(t1), np.asarray(y1, dtype=float).reshape(-1).copy()
+    a, b = float(t0), float(t1)
+    fa = float(v0)
+    yb = np.asarray(y1, dtype=float).reshape(-1).copy()
+    span = max(1.0, abs(a), abs(b))
+    for _ in range(64):
+        if abs(b - a) <= 8.0 * np.finfo(float).eps * span:
+            break
+        mid = 0.5 * (a + b)
+        ym = np.asarray(_hermite(t0, y0, f0, t1, y1, f1, mid), dtype=float).reshape(-1)
+        value = _eval_events(name, fh, mid, ym)[0]
+        if index >= value.size:
+            raise _err(f"{name}: Events value length changed during integration.", ident)
+        fm = float(value[index])
+        if fm == 0.0:
+            return mid, ym
+        if fa * fm < 0.0:
+            b, yb = mid, ym
+        else:
+            a, fa = mid, fm
+    return float(b), yb
+
+
 def _solver(name, tab):
     def fn(args, *, nargout=2):
         if len(args) < 3:
@@ -391,6 +507,7 @@ def _solver(name, tab):
         fh = args[0]
         opts = _scalar_option_struct(name, args[3] if len(args) > 3 else None)
         _reject_unimplemented_options(name, opts)
+        events_fh = _events_handle(name, opts)
         tspan = _arr(args[1]).reshape(-1)
         y0 = _arr(args[2]).reshape(-1)
         if tspan.size < 2:
@@ -428,6 +545,12 @@ def _solver(name, tab):
             h = max(h, 16 * np.finfo(float).eps * abs(t))
         T: List[float] = [t0]
         Y: List[np.ndarray] = [y.copy()]
+        te_list: List[float] = []
+        ye_list: List[np.ndarray] = []
+        ie_list: List[float] = []
+        v_left = ist_left = dir_left = None
+        if events_fh is not None:
+            v_left, ist_left, dir_left = _eval_events(name, events_fh, t, y)
         out_pts = tspan[1:] if tspan.size > 2 else None
         oi = 0
         c, A, b, e = tab["c"], tab["a"], tab["b"], tab["e"]
@@ -455,19 +578,51 @@ def _solver(name, tab):
             err = float(np.max(np.abs(est) / scale)) if n else 0.0
             if err <= rtol:
                 tnew = t + hs
+                t_out, y_out = tnew, ynew
+                stopped = False
+                if events_fh is not None:
+                    v_right, ist_right, dir_right = _eval_events(name, events_fh, tnew, ynew)
+                    if v_right.size != v_left.size:
+                        raise _err(
+                            f"{name}: Events value length changed during integration.",
+                            f"OpenMATLAB:{name}:InvalidEvent",
+                        )
+                    hits = []
+                    for i in range(v_left.size):
+                        if _event_crossing(float(v_left[i]), float(v_right[i]), float(dir_left[i])):
+                            te_i, ye_i = _locate_event(
+                                name, events_fh, i, t, y, fy, tnew, ynew, fnew,
+                                float(v_left[i]), float(v_right[i]),
+                            )
+                            hits.append((te_i, ye_i, i + 1, float(ist_left[i]) != 0.0))
+                    hits.sort(key=lambda item: (direction * item[0], item[2]))
+                    for te_i, ye_i, idx, term in hits:
+                        te_list.append(float(te_i))
+                        ye_list.append(np.asarray(ye_i, dtype=float).reshape(-1).copy())
+                        ie_list.append(float(idx))
+                        if term:
+                            t_out, y_out = float(te_i), ye_list[-1]
+                            stopped = True
+                            break
+                    v_left, ist_left, dir_left = v_right, ist_right, dir_right
                 if out_pts is None:
                     for k in range(1, refine):
                         tk = t + hs * k / refine
+                        if direction * (tk - t_out) >= 0.0:
+                            break
                         T.append(tk)
                         Y.append(_hermite(t, y, fy, tnew, ynew, fnew, tk))
-                    T.append(tnew)
-                    Y.append(ynew)
+                    T.append(t_out)
+                    Y.append(y_out)
                 else:
-                    while oi < out_pts.size and direction * (out_pts[oi] - tnew) <= 0:
+                    while oi < out_pts.size and direction * (out_pts[oi] - t_out) <= 0:
                         tk = float(out_pts[oi])
                         T.append(tk)
-                        Y.append(ynew.copy() if tk == tnew else _hermite(t, y, fy, tnew, ynew, fnew, tk))
+                        Y.append(y_out.copy() if tk == t_out else _hermite(t, y, fy, tnew, ynew, fnew, tk))
                         oi += 1
+                if stopped:
+                    t, y = t_out, y_out
+                    break
                 t, y, fy = tnew, ynew, fnew
                 fac = 5.0 if err == 0 else min(5.0, 0.8 * (rtol / err) ** (1 / tab["order"]))
                 h = h * max(fac, 0.2)
@@ -476,16 +631,31 @@ def _solver(name, tab):
                 if h < 16 * np.finfo(float).eps * abs(t):
                     raise _err(f"Unable to meet integration tolerances without reducing the step size below "
                                f"the smallest value allowed at time t.", f"MATLAB:{name}:IntegrationTolNotMet")
-        if out_pts is not None:
+        if out_pts is not None and direction * (tf - t) <= 0:
             T[-1] = float(tspan[-1])
         tt = np.array(T).reshape(-1, 1)
         yy = np.array(Y).reshape(len(Y), n)
+        if te_list:
+            te_col = np.asarray(te_list, dtype=float).reshape(-1, 1)
+            ye_mat = np.vstack(ye_list)
+            ie_col = np.asarray(ie_list, dtype=float).reshape(-1, 1)
+        else:
+            te_col = np.zeros((0, 1))
+            ye_mat = np.zeros((0, n))
+            ie_col = np.zeros((0, 1))
         if nargout <= 1:
             from openmatlab.runtime.char_value import CharValue
             from openmatlab.runtime.struct_value import StructValue
 
-            return [StructValue.scalar([("solver", CharValue(name)), ("x", _nd(tt.T)), ("y", _nd(yy.T))])]
-        return [_nd(tt), _nd(yy)]
+            fields = [("solver", CharValue(name)), ("x", _nd(tt.T)), ("y", _nd(yy.T))]
+            if events_fh is not None:
+                fields.extend((
+                    ("xe", _nd(te_col.T)),
+                    ("ye", _nd(ye_mat.T)),
+                    ("ie", _nd(ie_col.T)),
+                ))
+            return [StructValue.scalar(fields)]
+        return [_nd(tt), _nd(yy), _nd(te_col), _nd(ye_mat), _nd(ie_col)][:nargout]
 
     return fn
 
