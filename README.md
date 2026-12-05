@@ -81,7 +81,7 @@ Run: commit `5d9513a4974f`, generated 2026-10-23T03:19:42Z, full run: yes, timeo
 
 [M3 written acceptance (2026-10-16)](docs/milestones/M3-domain-toolboxes.md#close-out-2026-10-16) records 7/7 written criteria. T03 in that file's criteria table is the written `ode45` / `ode23` slice. The residual table in that file names <https://github.com/superche/openmatlab/issues/657> (ODE Events/Mass/stiff, deval, Waypoints, Display).
 
-In this tree, `ode45` and `ode23` are both `_solver` in `src/openmatlab/libs/odeopt.py`. They apply `RelTol`, `AbsTol`, `Refine`, `MaxStep`, and `InitialStep` (`_APPLIED_OPTIONS`). `_reject_unimplemented_options` raises `OpenMATLAB:ode45:UnsupportedOption` or `OpenMATLAB:ode23:UnsupportedOption` for another nonempty option, including `Events` and `Mass`, before `f(t, y)`. The text `off` is accepted only for `BDF`, `JConstant`, `NormControl`, `Stats`, and `Vectorized`.
+In this tree, `ode45` and `ode23` are both `_solver` in `src/openmatlab/libs/odeopt.py`. They apply `RelTol`, `AbsTol`, `Refine`, `MaxStep`, and `InitialStep` (`_APPLIED_OPTIONS`). A legal `Events` handle is located: terminal events stop the step, `direction` filters the crossing, and `[t, y, te, ye, ie]` plus `sol.xe` / `sol.ye` / `sol.ie` report the zeros (#1088). `deval` is not implemented. `_reject_unimplemented_options` still raises `OpenMATLAB:ode45:UnsupportedOption` or `OpenMATLAB:ode23:UnsupportedOption` before `f(t, y)` for another nonempty option, including `Mass`. The text `off` is accepted only for `BDF`, `JConstant`, `NormControl`, `Stats`, and `Vectorized`.
 
 [M12 written acceptance (2026-10-23)](docs/milestones/M12-corpus-gate.md#close-out-2026-10-23) records written criteria 10/10. The percentages in the table above are that historical run. The progress snapshot in the same milestone file also quotes earlier runs. Those earlier percentages are not this JSON.
 
@@ -157,7 +157,7 @@ Run: commit `5d9513a4974f`, generated 2026-10-23T03:19:42Z, full run: yes, timeo
 
 [M3 书面验收（2026-10-16）](docs/milestones/M3-domain-toolboxes.md#close-out-2026-10-16) 记录书面准则 7/7。该文件准则表中的 T03 是所写的 `ode45` / `ode23` 切片。该文件的残留表写有 <https://github.com/superche/openmatlab/issues/657>（ODE Events/Mass/stiff、deval、Waypoints、Display）。
 
-在本树中，`ode45` 与 `ode23` 都是 `src/openmatlab/libs/odeopt.py` 里的 `_solver`。它们应用 `RelTol`、`AbsTol`、`Refine`、`MaxStep` 与 `InitialStep`（`_APPLIED_OPTIONS`）。`_reject_unimplemented_options` 在调用 `f(t, y)` 之前，对另一个非空选项（包括 `Events` 与 `Mass`）抛出 `OpenMATLAB:ode45:UnsupportedOption` 或 `OpenMATLAB:ode23:UnsupportedOption`。文本 `off` 只适用于 `BDF`、`JConstant`、`NormControl`、`Stats` 与 `Vectorized`。
+在本树中，`ode45` 与 `ode23` 都是 `src/openmatlab/libs/odeopt.py` 里的 `_solver`。它们应用 `RelTol`、`AbsTol`、`Refine`、`MaxStep` 与 `InitialStep`（`_APPLIED_OPTIONS`）。合法的 `Events` 函数句柄会做事件定位：终止事件停下该步，`direction` 过滤过零方向，`[t, y, te, ye, ie]` 以及单输出的 `sol.xe` / `sol.ye` / `sol.ie` 给出这些零点（#1088）。未实现 `deval`。`_reject_unimplemented_options` 仍在调用 `f(t, y)` 之前，对另一个非空选项（包括 `Mass`）抛出 `OpenMATLAB:ode45:UnsupportedOption` 或 `OpenMATLAB:ode23:UnsupportedOption`。文本 `off` 只适用于 `BDF`、`JConstant`、`NormControl`、`Stats` 与 `Vectorized`。
 
 [M12 书面验收（2026-10-23）](docs/milestones/M12-corpus-gate.md#close-out-2026-10-23) 记录书面准则 10/10。上表百分比属于那次历史运行。同一里程碑文件的进度叙述还引用更早的运行。那些更早的百分比不是这份 JSON。
 
