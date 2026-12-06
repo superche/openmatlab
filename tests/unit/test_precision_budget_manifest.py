@@ -7,17 +7,29 @@ the corpus baseline and the 20 s corpus budget. Capability locks are not in it.
 checks the pin. This test is what the ``test`` CI job runs. A change to the
 manifest bytes fails the pin. A change to a cited source fails the source check
 even if the pin was left alone.
+
+The same pin also records corpus worker concurrency, the whole
+``ENTRY_TIMEOUT_FLOOR`` table, the nightly workflow bytes, and a per-file
+SHA-256 of the tests that hold the gate, runner, and pipeline timeout and
+classification assertions and the scalar numeric assertions of the evaluator
+and NumPy backend. A per-file digest fails if any byte changes, including an
+assertion rewrite that keeps a substring.
 """
 
 from __future__ import annotations
 
+import ast
 import hashlib
 import json
 from pathlib import Path
 
 import pytest
 
-from openmatlab.qa.corpus.pipeline import DEFAULT_CORPUS_TIMEOUT, ENTRY_TIMEOUT_FLOOR
+from openmatlab.qa.corpus.pipeline import (
+    DEFAULT_CORPUS_TIMEOUT,
+    ENTRY_TIMEOUT_FLOOR,
+    _FORMULA,
+)
 from openmatlab.qa.corpus.runner import DEFAULT_TIMEOUT as RUNNER_DEFAULT_TIMEOUT
 
 pytestmark = [pytest.mark.unit]
@@ -77,3 +89,177 @@ def test_budget_locks_match_the_corpus_sources():
     meta = json.loads(baseline.read_text())
     assert meta["timeout"] == by_id["corpus_baseline_timeout_s"] == 20.0
     assert meta["commit"] == by_id["corpus_baseline_commit"]
+
+
+def _budget():
+    _raw, doc = _load()
+    return {row["id"]: row["value"] for row in doc["budget"]}
+
+
+def _assignments(tree: ast.AST, name: str) -> list[ast.Assign]:
+    found = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Assign) and any(
+            isinstance(target, ast.Name) and target.id == name for target in node.targets
+        ):
+            found.append(node)
+    return found
+
+
+# Per-file SHA-256. These files hold the timeout and classification assertions
+# of the corpus gate, runner, and pipeline, the numeric assertions of the
+# evaluator and NumPy backend scalar paths, and this module (so the checks
+# below stay pinned). Order is the manifest key order.
+_ASSERTION_FILES = (
+    "features/corpus_classifier.feature",
+    "features/corpus_report.feature",
+    "features/corpus_runner.feature",
+    "tests/bdd/test_corpus_classifier_bdd.py",
+    "tests/bdd/test_corpus_report_bdd.py",
+    "tests/bdd/test_corpus_runner_bdd.py",
+    "tests/unit/test_corpus_entry_timeout.py",
+    "tests/unit/test_corpus_observation.py",
+    "tests/unit/test_corpus_preprocess_classify.py",
+    "tests/unit/test_corpus_report_triage.py",
+    "tests/unit/test_corpus_runner.py",
+    "tests/unit/test_corpus_runner_cpu_budget.py",
+    "features/array_numpy.feature",
+    "features/evaluator.feature",
+    "tests/bdd/test_array_numpy_bdd.py",
+    "tests/bdd/test_evaluator_bdd.py",
+    "tests/unit/test_evaluator.py",
+    "tests/unit/test_numpy_backend.py",
+    "tests/unit/test_precision_budget_manifest.py",
+)
+
+_FLOOR = {"matlab2tikz/ACID/005_markerSizes2": 60.0}
+_WORKERS = "jobs or max(1, os.cpu_count() or 2)"
+_RUN_COMMAND = 'python -m openmatlab.qa.corpus run --sample "$S" --out /tmp/corpus-results.json'
+_SAMPLE_LINE = 'if [ "${{ github.event_name }}" = "pull_request" ]; then S=10; else S=0; fi'
+_REPORT_COMMAND = (
+    "python -m openmatlab.qa.corpus report --results /tmp/corpus-results.json "
+    "--baseline docs/corpus/results.json --out /tmp/REPORT.md"
+)
+_GATE_COMMAND = "python -m openmatlab.qa.corpus gate /tmp/corpus-results.json"
+_CRON_LINE = '- cron: "17 18 * * *"'
+
+
+def test_entry_timeout_floor_table_is_the_whole_mapping():
+    table = _budget()["corpus_entry_timeout_floor_table"]
+    assert table == _FLOOR == dict(ENTRY_TIMEOUT_FLOOR)
+    assert set(ENTRY_TIMEOUT_FLOOR) == set(_FLOOR)
+
+
+def test_effective_concurrency_matches_cli_formula_and_workflow():
+    values = _budget()
+    assert values["corpus_cli_jobs_default"] is None
+    main = ast.parse((_ROOT / "src/openmatlab/qa/corpus/__main__.py").read_text(encoding="utf-8"))
+    jobs_args = []
+    for node in ast.walk(main):
+        if not isinstance(node, ast.Call):
+            continue
+        func = node.func
+        if not isinstance(func, ast.Attribute) or func.attr != "add_argument":
+            continue
+        if node.args and isinstance(node.args[0], ast.Constant) and node.args[0].value == "--jobs":
+            jobs_args.append(node)
+    assert len(jobs_args) == 1
+    defaults = [kw.value for kw in jobs_args[0].keywords if kw.arg == "default"]
+    assert len(defaults) == 1 and isinstance(defaults[0], ast.Constant) and defaults[0].value is None
+    kwargs = _assignments(main, "kwargs")
+    assert len(kwargs) == 1
+    assert ast.unparse(kwargs[0]) == "kwargs = {'ids': ids, 'timeout': a.timeout, 'jobs': a.jobs}"
+
+    assert values["corpus_effective_workers_formula"] == _FORMULA == _WORKERS
+    pipeline = ast.parse((_ROOT / "src/openmatlab/qa/corpus/pipeline.py").read_text(encoding="utf-8"))
+    formulas = _assignments(pipeline, "_FORMULA")
+    workers = _assignments(pipeline, "effective_workers")
+    cpu_fns = [
+        node for node in ast.walk(pipeline)
+        if isinstance(node, ast.FunctionDef) and node.name == "_cpu_count"
+    ]
+    assert len(formulas) == 1 and isinstance(formulas[0].value, ast.Constant) and formulas[0].value.value == _WORKERS
+    assert len(workers) == 1
+    assert ast.unparse(workers[0]) == "effective_workers = jobs or max(1, _cpu_count() or 2)"
+    assert len(cpu_fns) == 1
+    assert ast.unparse(cpu_fns[0]) == (
+        "def _cpu_count():\n"
+        "    count = os.cpu_count()\n"
+        "    cpu_seen.append(count)\n"
+        "    return count"
+    )
+
+    workflow = (_ROOT / ".github/workflows/corpus.yml").read_text(encoding="utf-8")
+    assert values["corpus_workflow_run_command"] == _RUN_COMMAND
+    assert "--jobs" not in _RUN_COMMAND
+    assert workflow.count(_RUN_COMMAND) == 1
+    assert workflow.count("--jobs") == 0
+
+
+def test_nightly_workflow_parameters_match_the_lock():
+    raw = (_ROOT / ".github/workflows/corpus.yml").read_bytes()
+    text = raw.decode()
+    values = _budget()
+    assert hashlib.sha256(raw).hexdigest() == values["corpus_workflow_sha256"]
+    assert values["corpus_nightly_timeout_minutes"] == 45
+    assert text.count("timeout-minutes: 45") == 1
+    assert values["corpus_nightly_schedule_cron"] == "17 18 * * *"
+    assert text.count(_CRON_LINE) == 1
+    assert values["corpus_nightly_non_pr_sample"] == 0
+    assert text.count(_SAMPLE_LINE) == 1
+    assert values["corpus_workflow_report_baseline"] == "docs/corpus/results.json"
+    assert text.count(_REPORT_COMMAND) == 1
+    assert values["corpus_workflow_gate_command"] == _GATE_COMMAND
+    assert "--baseline" not in _GATE_COMMAND and "--jobs" not in _GATE_COMMAND
+    assert text.count(_GATE_COMMAND) == 1
+    results_tree = ast.parse((_ROOT / "src/openmatlab/qa/corpus/results.py").read_text(encoding="utf-8"))
+    path_fns = [node for node in results_tree.body if isinstance(node, ast.FunctionDef) and node.name == "path"]
+    assert len(path_fns) == 1
+    assert ast.unparse(path_fns[0]) == (
+        "def path() -> Path:\n"
+        "    return repo_root() / 'docs' / 'corpus' / 'results.json'"
+    )
+    cli = ast.parse((_ROOT / "src/openmatlab/qa/corpus/__main__.py").read_text(encoding="utf-8"))
+    gate_flags = [
+        node for node in ast.walk(cli)
+        if isinstance(node, ast.Call) and ast.unparse(node) == (
+            "gg.add_argument('--baseline', default=None, "
+            "help='baseline results JSON (default docs/corpus/results.json)')"
+        )
+    ]
+    assert len(gate_flags) == 1
+    loads = [
+        node for node in ast.walk(cli)
+        if isinstance(node, ast.Assign) and ast.unparse(node) == (
+            "base = results.load(Path(a.baseline) if a.baseline else None).get('records', [])"
+        )
+    ]
+    assert len(loads) == 1
+    counts = values["corpus_workflow_fragment_counts"]
+    assert counts == {
+        "timeout-minutes: 45": 1,
+        _CRON_LINE: 1,
+        _SAMPLE_LINE: 1,
+        _RUN_COMMAND: 1,
+        _REPORT_COMMAND: 1,
+        _GATE_COMMAND: 1,
+        "--jobs": 0,
+    }
+    for fragment, count in counts.items():
+        assert text.count(fragment) == count
+
+
+def test_assertion_files_match_registered_sha256():
+    registered = _budget()["locked_assertion_files_sha256"]
+    assert list(registered) == list(_ASSERTION_FILES)
+    for rel in _ASSERTION_FILES:
+        digest = hashlib.sha256((_ROOT / rel).read_bytes()).hexdigest()
+        assert digest == registered[rel], rel
+
+
+def test_no_docs_corpus_results_json_baseline_file():
+    assert _budget()["docs_corpus_results_json_baseline"] is None
+    assert list(_ROOT.rglob("docs-corpus-results.json")) == []
+    for path in (_ROOT / ".github").rglob("*"):
+        if path.is_file() and path.suffix in {".yml", ".yaml"}:
+            assert "docs-corpus-results.json" not in path.read_text(encoding="utf-8")
