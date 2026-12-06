@@ -112,6 +112,115 @@
       "kind": "budget",
       "value": "5d9513a4974fde8fa54340fcf11c21b57defcc11",
       "source": "docs/corpus/results.json commit"
+    },
+    {
+      "id": "corpus_cli_jobs_default",
+      "kind": "budget",
+      "value": null,
+      "source": "openmatlab.qa.corpus.__main__ argparse --jobs default; run_corpus receives a.jobs"
+    },
+    {
+      "id": "corpus_effective_workers_formula",
+      "kind": "budget",
+      "value": "jobs or max(1, os.cpu_count() or 2)",
+      "source": "openmatlab.qa.corpus.pipeline._FORMULA and run_corpus effective_workers via _cpu_count -> os.cpu_count"
+    },
+    {
+      "id": "corpus_workflow_run_command",
+      "kind": "budget",
+      "value": "python -m openmatlab.qa.corpus run --sample \"$S\" --out /tmp/corpus-results.json",
+      "source": ".github/workflows/corpus.yml run step; the command passes no --jobs"
+    },
+    {
+      "id": "corpus_entry_timeout_floor_table",
+      "kind": "budget",
+      "value": {
+        "matlab2tikz/ACID/005_markerSizes2": 60.0
+      },
+      "source": "openmatlab.qa.corpus.pipeline.ENTRY_TIMEOUT_FLOOR"
+    },
+    {
+      "id": "corpus_workflow_sha256",
+      "kind": "budget",
+      "value": "3310312963fd04db6e6690d15f9a06836e9b6aedc16c9c90ac648d2e54d4c627",
+      "source": ".github/workflows/corpus.yml"
+    },
+    {
+      "id": "corpus_nightly_timeout_minutes",
+      "kind": "budget",
+      "value": 45,
+      "source": ".github/workflows/corpus.yml jobs.corpus.timeout-minutes"
+    },
+    {
+      "id": "corpus_nightly_schedule_cron",
+      "kind": "budget",
+      "value": "17 18 * * *",
+      "source": ".github/workflows/corpus.yml on.schedule"
+    },
+    {
+      "id": "corpus_nightly_non_pr_sample",
+      "kind": "budget",
+      "value": 0,
+      "source": ".github/workflows/corpus.yml run step; a non-pull_request event, including schedule, sets S=0"
+    },
+    {
+      "id": "corpus_workflow_report_baseline",
+      "kind": "budget",
+      "value": "docs/corpus/results.json",
+      "source": ".github/workflows/corpus.yml report step --baseline"
+    },
+    {
+      "id": "corpus_workflow_gate_command",
+      "kind": "budget",
+      "value": "python -m openmatlab.qa.corpus gate /tmp/corpus-results.json",
+      "source": ".github/workflows/corpus.yml regression gate step; no --baseline flag, so the CLI default is docs/corpus/results.json"
+    },
+    {
+      "id": "corpus_workflow_fragment_counts",
+      "kind": "budget",
+      "value": {
+        "timeout-minutes: 45": 1,
+        "- cron: \"17 18 * * *\"": 1,
+        "if [ \"${{ github.event_name }}\" = \"pull_request\" ]; then S=10; else S=0; fi": 1,
+        "python -m openmatlab.qa.corpus run --sample \"$S\" --out /tmp/corpus-results.json": 1,
+        "python -m openmatlab.qa.corpus report --results /tmp/corpus-results.json --baseline docs/corpus/results.json --out /tmp/REPORT.md": 1,
+        "python -m openmatlab.qa.corpus gate /tmp/corpus-results.json": 1,
+        "--jobs": 0
+      },
+      "source": ".github/workflows/corpus.yml occurrence counts, read-only"
+    },
+    {
+      "id": "locked_assertion_files_sha256",
+      "kind": "budget",
+      "value": {
+        "features/corpus_classifier.feature": "0464568df94d8892e475baaea4efb28674318338533cbcae4b48f1ab51c72038",
+        "features/corpus_report.feature": "8f2e9c82894d0a287b27d4a2f05b8f7b0d64053d6937ca573330103e82ae491b",
+        "features/corpus_runner.feature": "1c661caf425e526d74bd3f37221e6a24326986be7492df6424c981cfb6ade78a",
+        "tests/bdd/test_corpus_classifier_bdd.py": "d71a3e082e9022a323d065b39d1301947dbe144abb5e945f1dbbbd7d2717fe3a",
+        "tests/bdd/test_corpus_report_bdd.py": "e25a096d92340423009c214342f3de73f2007cafddd44fbc51ffca2f765604c4",
+        "tests/bdd/test_corpus_runner_bdd.py": "4eb76d9ef1acb1d3c5cf5c04e86620b8d14432295e56c1a06910035ec2b80391",
+        "tests/unit/test_corpus_entry_timeout.py": "a3ea54c613b3558681a14d6c0802aedbbd669eb0507bc685d4383a60eb284edb",
+        "tests/unit/test_corpus_observation.py": "90368f7c4f0b3b882ed25b376f15f7b899de8cd62d3bd767ce47ce228dc8c6bb",
+        "tests/unit/test_corpus_preprocess_classify.py": "dbaea11b4347266d74781714105d1799e98f497094ecf37dec514fbaac1bba3b",
+        "tests/unit/test_corpus_report_triage.py": "fc54c4f9ae465705595aef9f401476a90409adba83f08b669cc3850240a18d6c",
+        "tests/unit/test_corpus_runner.py": "8d253c90b8287473fdbf1827e87dc88df4a9f30751853f6121074366fa9b08d5",
+        "tests/unit/test_corpus_runner_cpu_budget.py": "aec13e56f8360b2459648a88ddffb28b0b3deb9fac8eb748417abd1dfad51794",
+        "features/array_numpy.feature": "178a437be84419cdfa2d13da3991ab513901e38815ab44b0ca3b8d5afde26272",
+        "features/evaluator.feature": "b7a2d0d03ddf4e75c8b3c512fb8849c2d95a08bc1666690b5d2cf8061158f72f",
+        "tests/bdd/test_array_numpy_bdd.py": "cd52ae3579242d08ba12945994978b9fd7bae17509940f6bab7065a2a8bcb76c",
+        "tests/bdd/test_evaluator_bdd.py": "50c6b20430dfe9e3e92f4350b3e7ac5cee6c73d97fe60d6d175527a963092ffa",
+        "tests/unit/test_evaluator.py": "13c951da19c5e5c5c1b807c61400c63bb938bc1eba50c1d20c3448cc0dd97884",
+        "tests/unit/test_numpy_backend.py": "95c015bfa846e63fe5e6740632dfe91f40d75c3bfcbdc951bdd7cff00b00112b",
+        "tests/unit/test_precision_budget_manifest.py": "7b617685aec2f59a099835258cebfd70a09093d3360e5c3912fe1f62f7d2b455"
+      },
+      "scheme": "per-file SHA-256 of the raw bytes. Any edit, including an assertion rewrite that keeps a substring, changes the digest.",
+      "source": "corpus gate, runner, and pipeline timeout and classification tests; evaluator and NumPy backend scalar numeric tests; this lock test"
+    },
+    {
+      "id": "docs_corpus_results_json_baseline",
+      "kind": "budget",
+      "value": null,
+      "source": "no file named docs-corpus-results.json in the repo or in .github/workflows; nightly baseline is docs/corpus/results.json"
     }
   ]
 }
