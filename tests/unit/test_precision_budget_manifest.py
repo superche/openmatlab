@@ -142,6 +142,58 @@ _REPORT_COMMAND = (
 )
 _GATE_COMMAND = "python -m openmatlab.qa.corpus gate /tmp/corpus-results.json"
 _CRON_LINE = '- cron: "17 18 * * *"'
+_TIMEOUT_ARG = "rp.add_argument('--timeout', type=float, default=DEFAULT_CORPUS_TIMEOUT)"
+_POOL = (
+    "with ThreadPoolExecutor(max_workers=effective_workers) as ex:\n"
+    "    return [r for rs in ex.map(one, js) for r in rs]"
+)
+_TIMEOUT_FOR = (
+    "def timeout_for(entry_id: str, timeout: float) -> float:\n"
+    '    """Wall-clock budget for one entry. Floors apply only at the default timeout."""\n'
+    "    if timeout != DEFAULT_CORPUS_TIMEOUT:\n"
+    "        return timeout\n"
+    "    return ENTRY_TIMEOUT_FLOOR.get(entry_id, timeout)"
+)
+
+
+def test_cli_timeout_default_pool_and_floor_shapes():
+    values = _budget()
+    main = ast.parse((_ROOT / "src/openmatlab/qa/corpus/__main__.py").read_text(encoding="utf-8"))
+    timeout_args = []
+    for node in ast.walk(main):
+        if not isinstance(node, ast.Call):
+            continue
+        func = node.func
+        if not isinstance(func, ast.Attribute) or func.attr != "add_argument":
+            continue
+        if node.args and isinstance(node.args[0], ast.Constant) and node.args[0].value == "--timeout":
+            timeout_args.append(node)
+    assert len(timeout_args) == 1
+    assert ast.unparse(timeout_args[0]) == values["corpus_cli_timeout_default"] == _TIMEOUT_ARG
+    defaults = [kw.value for kw in timeout_args[0].keywords if kw.arg == "default"]
+    assert len(defaults) == 1 and isinstance(defaults[0], ast.Name) and defaults[0].id == "DEFAULT_CORPUS_TIMEOUT"
+    assert DEFAULT_CORPUS_TIMEOUT == 20.0
+    workflow = (_ROOT / ".github/workflows/corpus.yml").read_text(encoding="utf-8")
+    assert values["corpus_workflow_timeout_flag_count"] == 0
+    assert workflow.count("--timeout") == 0
+    assert "--timeout" not in values["corpus_workflow_run_command"]
+
+    pipeline = ast.parse((_ROOT / "src/openmatlab/qa/corpus/pipeline.py").read_text(encoding="utf-8"))
+    pools = []
+    for node in ast.walk(pipeline):
+        if not isinstance(node, ast.With) or len(node.items) != 1:
+            continue
+        ctx = node.items[0].context_expr
+        if isinstance(ctx, ast.Call) and isinstance(ctx.func, ast.Name) and ctx.func.id == "ThreadPoolExecutor":
+            pools.append(node)
+    assert len(pools) == 1
+    assert ast.unparse(pools[0]) == values["corpus_effective_workers_pool"] == _POOL
+    workers_kw = [kw.value for kw in pools[0].items[0].context_expr.keywords if kw.arg == "max_workers"]
+    assert len(workers_kw) == 1 and isinstance(workers_kw[0], ast.Name) and workers_kw[0].id == "effective_workers"
+
+    floors = [node for node in pipeline.body if isinstance(node, ast.FunctionDef) and node.name == "timeout_for"]
+    assert len(floors) == 1
+    assert ast.unparse(floors[0]) == values["corpus_timeout_for_shape"] == _TIMEOUT_FOR
 
 
 def test_entry_timeout_floor_table_is_the_whole_mapping():

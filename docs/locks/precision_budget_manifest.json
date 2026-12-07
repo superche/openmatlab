@@ -211,7 +211,7 @@
         "tests/bdd/test_evaluator_bdd.py": "50c6b20430dfe9e3e92f4350b3e7ac5cee6c73d97fe60d6d175527a963092ffa",
         "tests/unit/test_evaluator.py": "13c951da19c5e5c5c1b807c61400c63bb938bc1eba50c1d20c3448cc0dd97884",
         "tests/unit/test_numpy_backend.py": "95c015bfa846e63fe5e6740632dfe91f40d75c3bfcbdc951bdd7cff00b00112b",
-        "tests/unit/test_precision_budget_manifest.py": "7b617685aec2f59a099835258cebfd70a09093d3360e5c3912fe1f62f7d2b455"
+        "tests/unit/test_precision_budget_manifest.py": "a7729359edafade2df08303a9d5578d7bc1d0ab702f319dd2ddbc785f63201fe"
       },
       "scheme": "per-file SHA-256 of the raw bytes. Any edit, including an assertion rewrite that keeps a substring, changes the digest.",
       "source": "corpus gate, runner, and pipeline timeout and classification tests; evaluator and NumPy backend scalar numeric tests; this lock test"
@@ -221,6 +221,30 @@
       "kind": "budget",
       "value": null,
       "source": "no file named docs-corpus-results.json in the repo or in .github/workflows; nightly baseline is docs/corpus/results.json"
+    },
+    {
+      "id": "corpus_cli_timeout_default",
+      "kind": "budget",
+      "value": "rp.add_argument('--timeout', type=float, default=DEFAULT_CORPUS_TIMEOUT)",
+      "source": "openmatlab.qa.corpus.__main__ run --timeout default. The default expression is the name DEFAULT_CORPUS_TIMEOUT, whose value is 20.0. Nightly passes no --timeout."
+    },
+    {
+      "id": "corpus_workflow_timeout_flag_count",
+      "kind": "budget",
+      "value": 0,
+      "source": ".github/workflows/corpus.yml occurrence count of --timeout"
+    },
+    {
+      "id": "corpus_effective_workers_pool",
+      "kind": "budget",
+      "value": "with ThreadPoolExecutor(max_workers=effective_workers) as ex:\n    return [r for rs in ex.map(one, js) for r in rs]",
+      "source": "openmatlab.qa.corpus.pipeline.run_corpus ThreadPoolExecutor use site"
+    },
+    {
+      "id": "corpus_timeout_for_shape",
+      "kind": "budget",
+      "value": "def timeout_for(entry_id: str, timeout: float) -> float:\n    \"\"\"Wall-clock budget for one entry. Floors apply only at the default timeout.\"\"\"\n    if timeout != DEFAULT_CORPUS_TIMEOUT:\n        return timeout\n    return ENTRY_TIMEOUT_FLOOR.get(entry_id, timeout)",
+      "source": "openmatlab.qa.corpus.pipeline.timeout_for"
     }
   ]
 }
