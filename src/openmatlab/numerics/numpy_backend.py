@@ -162,8 +162,8 @@ class NumPyArrayBackend:
 
     def from_scalar(self, value: float) -> Array:
         """MATLAB-like scalar as 1×1."""
-        if type(value) is float:  # fast path (#797): same result as the general branch
-            return NDArrayValue(self._np.array([[value]], dtype=self._np.float64))
+        if type(value) is float:  # fast path (#797): same bits as a 1×1 float64, no array yet
+            return NDArrayValue.from_f64(value)
         return NDArrayValue(
             self._np.asarray([[value]], dtype=_dt(self._np, self._np.asarray(value)))
         )
@@ -396,9 +396,10 @@ class NumPyArrayBackend:
                 if arr.ndim == 2 and arr.dtype in _FAST_READ_DT:
                     k = int(kf) - 1
                     r = arr.shape[0]
-                    out = np.empty((1, 1), dtype=arr.dtype)
-                    out[0, 0] = arr[k % r, k // r]
-                    return NDArrayValue(out)
+                    el = arr[k % r, k // r]
+                    if arr.dtype == np.bool_:
+                        return NDArrayValue.from_logical(bool(el))
+                    return NDArrayValue.from_f64(float(el))
                 el = arr[np.unravel_index(int(kf) - 1, arr.shape, order="F")]
                 return NDArrayValue(_narrow(np, np.asarray(el).astype(_keep_dt(np, arr)).reshape(1, 1)))
         flat_idx = np.asarray(ind, dtype=np.float64)
@@ -698,11 +699,60 @@ for _m in ("matmul", "_elem", "power"):
     setattr(NumPyArrayBackend, _m, _single_aware(getattr(NumPyArrayBackend, _m)))
 
 
+def _f64_operand(v):
+    """Python float or a float64 buffer. Subclasses and other dtypes stay on the general path."""
+    if type(v) is not NDArrayValue:
+        return None
+    scalar = v._scalar
+    if type(scalar) is float:
+        return scalar
+    buf = v._buf
+    if buf is not None and buf.dtype is _FAST_READ_DT[0]:
+        return buf
+    return None
+
+
+_F64_ELEM = {
+    "add": _np_mod.add,
+    "subtract": _np_mod.subtract,
+    "multiply": _np_mod.multiply,
+    "true_divide": _np_mod.true_divide,
+}
+
+
+def _f64_elem(a, b, op: str):
+    """float64 elementwise op without integer/single/narrow checks. None → general path."""
+    fn = _F64_ELEM.get(op)
+    if fn is None:
+        return None
+    x, y = _f64_operand(a), _f64_operand(b)
+    if x is None or y is None:
+        return None
+    try:
+        with _np_mod.errstate(divide="ignore", invalid="ignore"):
+            out = fn(x, y)
+    except (ValueError, FloatingPointError):
+        return None
+    if type(out) is not _np_mod.ndarray:
+        return NDArrayValue.from_f64(float(out))
+    if out.dtype is not _FAST_READ_DT[0]:
+        return None
+    if out.ndim == 0:
+        return NDArrayValue.from_f64(float(out))
+    if out.ndim == 1:
+        out = out.reshape(1, -1)
+    return NDArrayValue(out)
+
+
 def _sparse_aware(name, method):
     """Sparse propagation (#451) layered over every backend op."""
     from openmatlab.numerics import sparse as _sp
 
     def _wrapped(self, a, *args, **kw):
+        if name == "_elem" and not kw and len(args) >= 2:
+            fast = _f64_elem(a, args[0], args[1])
+            if fast is not None:
+                return fast
         nat = _sp.native_op(name, a, args, kw)  # compressed storage first (#516, #517)
         if nat is not None:
             return nat

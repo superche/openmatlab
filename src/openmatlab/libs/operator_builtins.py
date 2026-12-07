@@ -53,18 +53,25 @@ def _make(name: str, src: str, arity: int) -> Callable:
     return fn
 
 
+@lru_cache(maxsize=None)
+def _cat_expr(n: int, axis_src: str):
+    from openmatlab.lang.parser import parse
+
+    names = [f"v{i}" for i in range(n)]
+    src = "[" + axis_src.join(names) + "]"
+    return parse(src)[0].expr
+
+
 def _cat(axis_src: str):
     def fn(args, *, nargout=1):
         from openmatlab.runtime.evaluator import Evaluator
         from openmatlab.runtime.workspace import Workspace
-        from openmatlab.lang.parser import parse
 
         ws = Workspace()
         names = [f"v{i}" for i in range(len(args))]
         for n, v in zip(names, args):
             ws.set(n, v)
-        src = "[" + axis_src.join(names) + "]"
-        return (Evaluator(workspace=ws, numerics=_backend()).eval_expr(parse(src)[0].expr),)
+        return (Evaluator(workspace=ws, numerics=_backend()).eval_expr(_cat_expr(len(args), axis_src)),)
 
     return fn
 

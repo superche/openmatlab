@@ -326,25 +326,35 @@ class MFileCallable:
         )
         base_scope = self.scope if self.scope is not None else self.resolver
         local: Dict[str, Any] = {}
-        mine = None  # computed only when a nested function needs it (#797)
-        for stmt in self.defn.body:
-            if isinstance(stmt, LocalFunction):
-                local[stmt.defn.name.lower()] = MFileCallable(
-                    defn=stmt.defn, numerics=self.numerics, plots=self.plots,
-                    resolver=self.resolver, source_path=self.source_path,
-                )
-            elif isinstance(stmt, FunctionDef):
-                if mine is None:
-                    mine = _body_names(self.defn) | set(self.defn.inputs) | set(self.defn.outputs)
-                    if self.shared:
-                        mine |= set(self.shared)
-                inner = _body_names(stmt)
-                shared = (inner & mine) - set(stmt.inputs) - set(stmt.outputs)
-                local[stmt.name.lower()] = MFileCallable(
-                    defn=stmt, numerics=self.numerics, plots=self.plots,
-                    resolver=self.resolver, source_path=self.source_path,
-                    parent_ws=ws, shared=shared,
-                )
+        # Most functions have no nested or local functions. Remember that and skip the scan.
+        kind = getattr(self, "_nest_kind", None)
+        if kind is None:
+            kind = "flat"
+            for stmt in self.defn.body:
+                if isinstance(stmt, (LocalFunction, FunctionDef)):
+                    kind = "nested"
+                    break
+            self._nest_kind = kind
+        if kind == "nested":
+            mine = None  # computed only when a nested function needs it (#797)
+            for stmt in self.defn.body:
+                if isinstance(stmt, LocalFunction):
+                    local[stmt.defn.name.lower()] = MFileCallable(
+                        defn=stmt.defn, numerics=self.numerics, plots=self.plots,
+                        resolver=self.resolver, source_path=self.source_path,
+                    )
+                elif isinstance(stmt, FunctionDef):
+                    if mine is None:
+                        mine = _body_names(self.defn) | set(self.defn.inputs) | set(self.defn.outputs)
+                        if self.shared:
+                            mine |= set(self.shared)
+                    inner = _body_names(stmt)
+                    shared = (inner & mine) - set(stmt.inputs) - set(stmt.outputs)
+                    local[stmt.name.lower()] = MFileCallable(
+                        defn=stmt, numerics=self.numerics, plots=self.plots,
+                        resolver=self.resolver, source_path=self.source_path,
+                        parent_ws=ws, shared=shared,
+                    )
         scope = _ScopedResolver(base_scope, local) if local else base_scope
         for fn in local.values():
             # nested/local functions see each other and the enclosing scope
