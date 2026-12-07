@@ -40,12 +40,23 @@ class Workspace:
         self._refs.pop()
 
     def get(self, name: str) -> Value:
-        ref = self._refs[-1].get(name)
-        if ref is not None:
-            return ref[name]
-        for frame in reversed(self._frames):
-            if name in frame:
-                return frame[name]
+        frames = self._frames
+        refs = self._refs[-1]
+        # global/persistent bindings shadow the frame. A frame with no such
+        # bindings keeps an empty dict, so the common lookup is one local hit.
+        if refs:
+            ref = refs.get(name)
+            if ref is not None:
+                return ref[name]
+        try:
+            return frames[-1][name]
+        except KeyError:
+            pass
+        for i in range(len(frames) - 2, -1, -1):
+            try:
+                return frames[i][name]
+            except KeyError:
+                continue
         raise KeyError(name)
 
     def __contains__(self, name: object) -> bool:

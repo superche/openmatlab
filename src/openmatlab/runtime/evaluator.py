@@ -198,6 +198,18 @@ class Evaluator:
         d.show(value, name=name)
 
     def _exec_stmt(self, stmt: ast.Stmt) -> Value:
+        if isinstance(stmt, ast.ArrayAssign):
+            tgt = stmt.target
+            # A plain double has no subsasgn. Skip the overload walk on the hot store.
+            if type(tgt) is _AST_INDEX and type(tgt.target) is _AST_NAME and 1 <= len(tgt.indices) <= 2:
+                try:
+                    cur = self.workspace.get(tgt.target.id)
+                except KeyError:
+                    cur = None
+                plain = type(cur) is _NDArrayValue
+                cur = None
+                if plain:
+                    return self._eval_array_assign(stmt)
         if isinstance(stmt, (ast.ArrayAssign, ast.CellAssign, ast.ChainAssign)):  # subsasgn overloads (O-E4)
             from openmatlab.runtime import classdef_subs as _cs
 
@@ -417,6 +429,14 @@ class Evaluator:
                 raise EvalError(f"Undefined variable: {expr.id}")
         if isinstance(expr, ast.UnaryOp):
             v = self.eval_expr(expr.operand)
+            if expr.op in ("+", "-"):
+                x = _py_f64(v)
+                if x is not None:
+                    return v if expr.op == "+" else _NDArrayValue.from_f64(-x)
+            elif expr.op == "~":
+                bit = _scalar_logic(v)
+                if bit is False or bit is True:
+                    return _NDArrayValue.from_logical(not bit)
             if _is_class_obj(v):  # uminus/uplus/not overloads (O-E4)
                 return self._overload_or_fail({"-": "uminus", "+": "uplus", "~": "not"}[expr.op], [v], expr.op)
             v = self._require_array(v, "unary")
@@ -608,6 +628,15 @@ class Evaluator:
                 arr = StringArray(np.empty((0, 0), dtype=object))
             else:
                 arr = NDArrayValue(np.zeros((0, 0)))
+        if (
+            type(arr) is _NDArrayValue
+            and type(rhs_val) is _NDArrayValue
+            and len(stmt.target.indices) == 1
+        ):
+            y = _py_f64(rhs_val)
+            k = _pure_int_index(self, stmt.target.indices[0]) if y is not None else None
+            if k is not None and _inplace_scalar_write(self.workspace, name, arr, k, y):
+                return rhs_val
         if _is_class_obj(rhs_val) and isinstance(arr, Array) and not getattr(arr, "is_object", False) \
                 and not getattr(arr, "is_struct", False) and arr.numel() == 0:  # x = []; x(k) = obj (#766)
             from openmatlab.runtime import object_array as _oa
@@ -1242,39 +1271,30 @@ class Evaluator:
                 self.workspace.clear(t)
 
     def _fast_scalar_index(self, expr):
-        """A(i) / A(i, j) on a plain numeric variable with bound-name or literal real
-        scalar subscripts: skip overload, call-resolution and subscript machinery (#797).
-        Returns None whenever any precondition fails, so the general path decides."""
+        """A(i) / A(i, j) on a plain numeric variable with real scalar subscripts.
+
+        Subscripts may be names, literals, or pure scalar arithmetic (``k+1``).
+        Returns None whenever any precondition fails, so the general path decides.
+        A failed pure subscript is evaluated again there; those expressions have
+        no side effects.
+        """
         target = expr.target if type(expr) is _AST_INDEX else expr.func
         args = expr.indices if type(expr) is _AST_INDEX else expr.args
         if type(target) is not _AST_NAME or not 1 <= len(args) <= 2:
             return None
-        get = self.workspace.get
         try:
-            a = get(target.id)
+            a = self.workspace.get(target.id)
         except KeyError:
             return None
         if type(a) is not _NDArrayValue:
             return None
-        idx = []
+        ks = []
         for e in args:
-            te = type(e)
-            if te is _AST_NAME:
-                try:
-                    v = get(e.id)
-                except KeyError:
-                    return None
-                if type(v) is not _NDArrayValue:
-                    return None
-                b = v._data
-                if b.size != 1 or b.dtype != _F64:
-                    return None
-                idx.append(v)
-            elif te is _AST_NUM:
-                idx.append(self.numerics.from_scalar(e.value))
-            else:
+            k = _pure_int_index(self, e)
+            if k is None:
                 return None
-        return self.numerics.index(a, idx)
+            ks.append(k)
+        return _read_scalar(a, ks)
 
     def _eval_call_or_index(self, target_expr: ast.Expr, arg_exprs: List[ast.Expr]) -> Value:
         if isinstance(target_expr, (ast.FieldExpr, ast.SuperRef)):  # classdef objects (M8)
@@ -1509,6 +1529,10 @@ class Evaluator:
                 with _frames.calling(self):
                     return list(m(args, nargout=nargout))
 
+        if nargout == 1 and fn is self.functions.builtins.get(key):
+            reduced = _fast_scalar_reduce(key, args) if key in ("max", "min", "abs") else _fast_scalar_unary(key, args)
+            if reduced is not None:
+                return (reduced,)
         self._call_arg_exprs = arg_exprs  # for inputname in the callee (#569)
         try:
             with _frames.calling(self):  # callee sees this frame as its caller (evalin/assignin)
@@ -1769,8 +1793,10 @@ class Evaluator:
             return self._eval_short_circuit(expr)
         lv = self.eval_expr(expr.left)
         rv = self.eval_expr(expr.right)
-        if type(lv) is NDArrayValue and type(rv) is NDArrayValue and op in _FAST_SCALAR_OPS:
-            r = _fast_scalar_binop(op, lv._data, rv._data)
+        if type(lv) is NDArrayValue and type(rv) is NDArrayValue and (
+            op in _FAST_SCALAR_OPS or op in ("&", "|")
+        ):
+            r = _fast_scalar_binop(op, lv, rv)
             if r is not None:
                 return r
         if getattr(lv, "is_object", False) or getattr(rv, "is_object", False):  # (Epic #539)
@@ -2314,6 +2340,12 @@ class Evaluator:
         return NDArrayValue(r)
 
     def _truthy(self, val: Value) -> bool:
+        if type(val) is _NDArrayValue:
+            scalar = val._scalar
+            if type(scalar) is bool:
+                return scalar
+            if type(scalar) is float:
+                return scalar != 0.0  # NaN is nonzero, so a condition on NaN is true
         arr = self._require_array(val, "condition")
         if arr.numel() == 0:
             return False
@@ -2550,6 +2582,52 @@ def _prod(xs) -> int:
     return out
 
 
+def _other_binding(frames, refs, frame, name, arr) -> bool:
+    for candidate in frames:
+        for key, val in candidate.items():
+            if val is arr and not (candidate is frame and key == name):
+                return True
+    for refmap in refs:
+        for store in refmap.values():
+            if isinstance(store, dict):
+                for val in store.values():
+                    if val is arr:
+                        return True
+    return False
+
+
+def _inplace_scalar_write(ws, name, arr, k: int, y: float) -> bool:
+    """Store one float64 into ``name`` in place. See ``_inplace_scalar_assign``."""
+    import sys as _sys
+
+    buf = arr._buf
+    if buf is None or (buf.dtype is not _F64 and buf.dtype != _F64):
+        return False
+    if buf.base is not None or not buf.flags.writeable:
+        return False
+    frames, refs = getattr(ws, "_frames", None), getattr(ws, "_refs", None)
+    if not isinstance(frames, list) or not isinstance(refs, list) or not frames or not refs:
+        return False
+    frame = frames[-1]
+    if not isinstance(frame, dict) or refs[-1].get(name) is not None or frame.get(name) is not arr:
+        return False
+    if _other_binding(frames, refs, frame, name, arr):
+        return False
+    # This call holds the frame slot, ``_eval_array_assign``'s local, this
+    # parameter, and getrefcount's argument. One more means a cell, struct, or
+    # other Python alias the frame scan cannot see.
+    if _sys.getrefcount(arr) > 4 or _sys.getrefcount(buf) > _INPLACE_BUF_REFS:
+        return False
+    if not (1 <= k <= buf.size):
+        return False
+    if buf.ndim == 2:
+        r = buf.shape[0]
+        buf[(k - 1) % r, (k - 1) // r] = y
+    else:
+        buf[_np_fast.unravel_index(k - 1, buf.shape, order="F")] = y
+    return True
+
+
 def _inplace_scalar_assign(ws, name, arr, idxs, rhs) -> bool:
     """x(k) = scalar in place when nothing else can observe x's buffer (#797).
 
@@ -2598,19 +2676,236 @@ _FAST_SCALAR_OPS = {"+": _op.add, "-": _op.sub, "*": _op.mul, ".*": _op.mul, "/"
                     "==": _op.eq, "~=": _op.ne}
 
 
+def _py_f64(v):
+    """Python float for a 1×1 double, or None. Does not allocate a buffer."""
+    if type(v) is not _NDArrayValue:
+        return None
+    scalar = v._scalar
+    if type(scalar) is float:
+        return scalar
+    buf = v._buf
+    if buf is not None and buf.shape == (1, 1) and (buf.dtype is _F64 or buf.dtype == _F64):
+        return float(buf[0, 0])
+    return None
+
+
+_NAN_LOGIC = object()
+
+
+def _scalar_logic(v):
+    """True/False for a 1×1 double or logical, ``_NAN_LOGIC`` for NaN, else None."""
+    if type(v) is not _NDArrayValue:
+        return None
+    scalar = v._scalar
+    if type(scalar) is bool:
+        return scalar
+    if type(scalar) is float:
+        if scalar != scalar:
+            return _NAN_LOGIC
+        return scalar != 0.0
+    buf = v._buf
+    if buf is None or buf.size != 1:
+        return None
+    if buf.dtype == _np_fast.bool_ or buf.dtype == _np_fast.dtype(bool):
+        return bool(buf.reshape(-1)[0])
+    if buf.dtype is _F64 or buf.dtype == _F64:
+        x = float(buf.reshape(-1)[0])
+        if x != x:
+            return _NAN_LOGIC
+        return x != 0.0
+    return None
+
+
+def _pure_scalar_expr(expr) -> bool:
+    t = type(expr)
+    if t is _AST_NAME or t is _AST_NUM:
+        return True
+    if t is ast.UnaryOp:
+        return expr.op in ("+", "-") and _pure_scalar_expr(expr.operand)
+    if t is _AST_BINOP:
+        return expr.op in _FAST_SCALAR_OPS and _pure_scalar_expr(expr.left) and _pure_scalar_expr(expr.right)
+    return False
+
+
+def _pure_int_index(ev, expr):
+    """1-based integer from a pure scalar subscript, or None."""
+    t = type(expr)
+    if t is _AST_NUM:
+        v = expr.value
+        if type(v) is not float or v != int(v) or v < 1 or v > 2**53:
+            return None
+        return int(v)
+    if t is _AST_NAME:
+        try:
+            got = ev.workspace.get(expr.id)
+        except KeyError:
+            return None
+    elif t is _AST_BINOP and expr.op in ("+", "-") and type(expr.right) is _AST_NUM and type(expr.left) is _AST_NAME:
+        step = expr.right.value
+        if type(step) is not float or step != int(step) or abs(step) > 2**53:
+            return None
+        try:
+            base = _py_f64(ev.workspace.get(expr.left.id))
+        except KeyError:
+            return None
+        if base is None or base != int(base) or abs(base) > 2**53:
+            return None
+        k = int(base) + int(step) if expr.op == "+" else int(base) - int(step)
+        if 1 <= k <= 2**53:
+            return k
+        return None
+    elif _pure_scalar_expr(expr):
+        got = ev.eval_expr(expr)
+    else:
+        return None
+    x = _py_f64(got)
+    if x is None or x != int(x) or x < 1 or x > 2**53:
+        return None
+    return int(x)
+
+
+def _read_scalar(a, ks):
+    """1×1 read of a plain double or logical array. None → general path."""
+    buf = a._buf
+    if buf is None:
+        scalar = a._scalar
+        if scalar is None:
+            return None
+        if ks == [1] or ks == [1, 1]:
+            if type(scalar) is bool:
+                return _NDArrayValue.from_logical(scalar)
+            if type(scalar) is float:
+                return _NDArrayValue.from_f64(scalar)
+        return None
+    logical = buf.dtype == _np_fast.bool_ or buf.dtype == _np_fast.dtype(bool)
+    if not logical and buf.dtype is not _F64 and buf.dtype != _F64:
+        return None
+    if buf.ndim != 2:
+        return None
+    if len(ks) == 2:
+        i, j = ks
+        rows, cols = buf.shape
+        if not (1 <= i <= rows and 1 <= j <= cols):
+            return None
+        el = buf[i - 1, j - 1]
+    else:
+        k = ks[0]
+        if not (1 <= k <= buf.size):
+            return None
+        r = buf.shape[0]
+        el = buf[(k - 1) % r, (k - 1) // r]
+    if logical:
+        return _NDArrayValue.from_logical(bool(el))
+    return _NDArrayValue.from_f64(float(el))
+
+
 def _fast_scalar_binop(op, a, b):
     """1x1 double (op) 1x1 double in plain IEEE floats (#797); None means take the general path."""
-    if a.dtype is not _F64 and a.dtype != _F64 or b.dtype != _F64 or a.shape != (1, 1) or b.shape != (1, 1):
+    if op in ("&", "|"):
+        xb, yb = _scalar_logic(a), _scalar_logic(b)
+        if xb is None or yb is None or xb is _NAN_LOGIC or yb is _NAN_LOGIC:
+            return None
+        return _NDArrayValue.from_logical((xb and yb) if op == "&" else (xb or yb))
+    x, y = _py_f64(a), _py_f64(b)
+    if x is None or y is None:
         return None
-    x, y = a[0, 0].item(), b[0, 0].item()
     if op in ("/", "./") and y == 0.0:
         return None  # numpy's inf/nan rules
-    from openmatlab.numerics.ndarray_value import NDArrayValue
-
     r = _FAST_SCALAR_OPS[op](x, y)
     if type(r) is bool:
-        return NDArrayValue(_np_fast.array([[r]], dtype=_np_fast.bool_))
-    return NDArrayValue(_np_fast.array([[r]], dtype=_np_fast.float64))
+        return _NDArrayValue.from_logical(r)
+    return _NDArrayValue.from_f64(r)
+
+
+import math as _math
+
+
+def _round_away(x: float) -> float:
+    """Half away from zero, matching ``numeric_builtins._matlab_round`` on one float."""
+    if x != x:
+        return x
+    ax = abs(x)
+    if ax == _math.inf:
+        return x
+    r = _math.floor(ax + 0.5)
+    if r == 0.0:
+        # ±0 rounds to +0; a nonzero fraction under 0.5 keeps the input's sign on the zero.
+        return 0.0 if x == 0.0 else _math.copysign(0.0, x)
+    return _math.copysign(float(r), x)
+
+
+def _log_f(x: float):
+    """Real log. None when the general path must promote a negative to complex."""
+    if x != x:
+        return x
+    if x == 0.0:
+        return -_math.inf
+    if x < 0.0:
+        return None
+    return _math.log(x)
+
+
+def _exp_f(x: float) -> float:
+    if x != x:
+        return x
+    try:
+        return _math.exp(x)
+    except OverflowError:
+        return _math.inf
+
+
+_SCALAR_UNARY = {"log": _log_f, "exp": _exp_f, "round": _round_away}
+
+
+def _fast_scalar_unary(key, args):
+    """1×1 double unary builtin. None means the general builtin (vectors, domain, other names)."""
+    if len(args) != 1:
+        return None
+    x = _py_f64(args[0])
+    if x is None:
+        return None
+    if key == "isnan":
+        return _NDArrayValue.from_logical(x != x)
+    if key == "isinf":
+        return _NDArrayValue.from_logical(x == _math.inf or x == -_math.inf)
+    if key == "isfinite":
+        return _NDArrayValue.from_logical(x == x and x != _math.inf and x != -_math.inf)
+    fn = _SCALAR_UNARY.get(key)
+    if fn is None:
+        return None
+    r = fn(x)
+    if r is None:
+        return None
+    return _NDArrayValue.from_f64(r)
+
+
+def _fast_scalar_reduce(key, args):
+    """max/min of two 1×1 doubles, or abs of one. None means the general builtin.
+
+    Pairwise max/min follow ``np.fmax`` / ``np.fmin``: NaN loses to a number, and
+    a tie (including signed zero) keeps the first argument.
+    """
+    if key == "abs":
+        if len(args) != 1:
+            return None
+        x = _py_f64(args[0])
+        if x is None:
+            return None
+        return _NDArrayValue.from_f64(abs(x))
+    if len(args) != 2 or key not in ("max", "min"):
+        return None
+    x, y = _py_f64(args[0]), _py_f64(args[1])
+    if x is None or y is None:
+        return None
+    if x != x:
+        r = y
+    elif y != y:
+        r = x
+    elif key == "max":
+        r = x if x >= y else y
+    else:
+        r = x if x <= y else y
+    return _NDArrayValue.from_f64(r)
 
 
 def _negate_zeros(r, v):

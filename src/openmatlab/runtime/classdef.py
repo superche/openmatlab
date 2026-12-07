@@ -423,8 +423,14 @@ def construct(info: ClassInfo, args: list, obj: Optional["ClassInstance"] = None
         return obj
     defn = ctor.fn.defn
     out = defn.outputs[0] if defn.outputs else None
-    explicit = set()
-    _find_super_calls(defn.body, out, explicit)
+    # The constructor body does not change; walking it on every instance is the same set.
+    cached = getattr(ctor.fn, "_explicit_supers", None)
+    if cached is None or cached[0] != out:
+        explicit = set()
+        _find_super_calls(defn.body, out, explicit)
+        ctor.fn._explicit_supers = (out, explicit)
+    else:
+        explicit = cached[1]
     for s in info.supers:
         if s.name not in explicit:
             obj = construct(s, [], obj)

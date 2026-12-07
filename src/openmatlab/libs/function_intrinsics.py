@@ -236,18 +236,33 @@ def _exist(ev, args, nargout):
     return (_num(0),)
 
 
+def _cached_anon(text: str):
+    """Parsed anonymous function, reused when the same text is converted again."""
+    impl = getattr(_cached_anon, "impl", None)
+    if impl is None:
+        from functools import lru_cache
+        from openmatlab.lang.parser import parse
+        from openmatlab.lang import ast_nodes as ast
+
+        @lru_cache(maxsize=256)
+        def parse_anon(src: str):
+            stmts = parse(src)
+            expr = stmts[0].expr if stmts and isinstance(stmts[0], ast.ExprStmt) else None
+            return expr if isinstance(expr, ast.AnonFuncExpr) else None
+
+        impl = _cached_anon.impl = parse_anon  # type: ignore[attr-defined]
+    return impl(text)
+
+
 def _str2func(ev, args, nargout):
-    from openmatlab.lang.parser import parse
-    from openmatlab.lang import ast_nodes as ast
     from openmatlab.runtime.function_handle import FunctionHandleValue
 
     if len(args) != 1:
         raise _err("str2func: expected one argument")
     text = _text(args[0], "str2func").strip()
     if text.startswith("@"):
-        stmts = parse(text)
-        expr = stmts[0].expr if stmts and isinstance(stmts[0], ast.ExprStmt) else None
-        if not isinstance(expr, ast.AnonFuncExpr):
+        expr = _cached_anon(text)
+        if expr is None:
             raise _err(f"str2func: invalid anonymous function '{text}'")
         return (ev._make_anon(expr),)
     name = text
