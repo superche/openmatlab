@@ -11,9 +11,12 @@ integral 'ArrayValued' (vector Gauss-Kronrod). Other integral calls delegate to
 the core implementation. ode45 and ode23 apply RelTol, AbsTol, Refine, MaxStep,
 and InitialStep. A legal Events handle is located on the step's cubic Hermite
 extension (#1088): a zero of value, kept only in the requested direction, stops
-the integration when isterminal is set, and is returned as te/ye/ie. Any other
-nonempty odeset field is an error before the step loop (#1085), including a
-second case spelling and a nonscalar structure.
+the integration when isterminal is set, and is returned as te/ye/ie. ode45 and
+ode23 also apply a nonsingular Mass matrix (#1089): a constant matrix, M(t)
+when MStateDependence is 'none', or M(t, y) when that option is omitted, empty,
+or 'weak'. Each solver has its own supported-option set. Any other nonempty
+odeset field is an error before the step loop (#1085), including a second case
+spelling and a nonscalar structure.
 odeset itself uses that same shape and alias rule when it copies an old
 structure, so a later element or an earlier spelling cannot disappear before
 the solver sees it. An explicit name-value pair still overwrites, including [].
@@ -200,15 +203,26 @@ def _opt(s, name, default):
 
 
 # Applied options are read by the step loop. Events is located (#1088), not
-# refused. Any other nonempty ODE_FIELDS value is refused before f(t, y) is
-# called. Only the five switches below treat 'off' as that same path. Every
-# other unimplemented field must be empty. Public odeset/ode45 pages name the
-# fields and do not publish an identifier for this gap, so the id is OpenMATLAB's.
+# refused. Mass is applied on ode45 and ode23 (#1089). Any other nonempty
+# ODE_FIELDS value is refused before f(t, y) is called. Only the five switches
+# below treat 'off' as that same path. Every other unimplemented field must be
+# empty. Public odeset/ode45 pages name the fields and do not publish an
+# identifier for this gap, so the id is OpenMATLAB's.
 _APPLIED_OPTIONS = frozenset({"AbsTol", "InitialStep", "MaxStep", "Refine", "RelTol"})
 _OFF_DEFAULT_OPTIONS = frozenset({"BDF", "JConstant", "NormControl", "Stats", "Vectorized"})
+_EVENT_OPTIONS = frozenset({"Events"})
+_MASS_OPTIONS = frozenset({"Mass", "MStateDependence"})
+# Explicit solvers share RelTol/AbsTol/Refine/MaxStep/InitialStep and Events.
+# Mass is opted in per solver so a later registration cannot inherit it.
+_DEFAULT_SOLVER_OPTIONS = _APPLIED_OPTIONS | _EVENT_OPTIONS
+_SOLVER_SUPPORTED_OPTIONS = {
+    "ode45": _DEFAULT_SOLVER_OPTIONS | _MASS_OPTIONS,
+    "ode23": _DEFAULT_SOLVER_OPTIONS | _MASS_OPTIONS,
+}
 _OPTION_CHECK_ORDER = ("Mass",) + tuple(
     f for f in ODE_FIELDS if f not in _APPLIED_OPTIONS and f not in ("Events", "Mass")
 )
+_MASS_COND_LIMIT = 1.0 / (16.0 * np.finfo(float).eps)
 
 
 def _is_function_handle(v) -> bool:
@@ -285,8 +299,14 @@ def _value_key(v):
         return ("text", text.lower())
     buf = getattr(v, "backend_buffer", None)
     if callable(buf):
-        a = np.asarray(buf(), dtype=float).reshape(-1)
-        return ("num", tuple(float(x) for x in a))
+        raw = np.asarray(buf())
+        shape = tuple(int(s) for s in raw.shape)
+        flat = raw.reshape(-1)
+        if np.iscomplexobj(flat):
+            nums = tuple((float(np.real(x)), float(np.imag(x))) for x in flat)
+            return ("cnum", shape, nums)
+        a = np.asarray(flat, dtype=float)
+        return ("num", shape, tuple(float(x) for x in a))
     return ("obj", id(v))
 
 
@@ -339,19 +359,42 @@ def _applied_option(name, opts, opt, default):
     return value
 
 
+def _solver_supported_options(name):
+    """Options this solver applies. Unknown names keep the pre-Mass explicit set."""
+    return _SOLVER_SUPPORTED_OPTIONS.get(name, _DEFAULT_SOLVER_OPTIONS)
+
+
+def _mstate_text(v):
+    try:
+        text = _text(v)
+    except ValueError:
+        return None
+    return None if text is None else text.lower()
+
+
 def _reject_unimplemented_options(name, opts):
     """Refuse a requested option this solver does not apply, before any f(t, y) call.
 
     Every case spelling is inspected. An empty canonical field does not hide
     ``events`` or ``mass``. Only ``_OFF_DEFAULT_OPTIONS`` may be the text off.
+    A solver applies Mass only when its own supported-option set names it.
+    ``MStateDependence='strong'`` stays unsupported even when Mass is applied.
     """
     if opts is None:
         return
+    supported = _solver_supported_options(name)
     for opt in _OPTION_CHECK_ORDER:
         for v in _matching_fields(opts, opt):
             if _value_unset(v):
                 continue
             if opt in _OFF_DEFAULT_OPTIONS and _is_off(v):
+                continue
+            if opt in supported:
+                if opt == "MStateDependence" and _mstate_text(v) == "strong":
+                    raise _err(
+                        f"{name}: option '{opt}' is not supported.",
+                        f"OpenMATLAB:{name}:UnsupportedOption",
+                    )
                 continue
             raise _err(
                 f"{name}: option '{opt}' is not supported.",
@@ -390,9 +433,9 @@ def _hermite(t0, y0, f0, t1, y1, f1, t):
 def _events_handle(name, opts):
     """The Events function handle, or None when every spelling is empty.
 
-    Runs after unimplemented options are rejected, so Mass and the other
-    unsupported fields still fail first. A non-handle is not a legal event
-    function. Two set spellings that differ are AmbiguousOption.
+    Runs after unimplemented options are rejected, so unsupported fields still
+    fail first. A non-handle is not a legal event function. Two set spellings
+    that differ are AmbiguousOption.
     """
     if opts is None:
         return None
@@ -500,6 +543,177 @@ def _locate_event(name, fh, index, t0, y0, f0, t1, y1, f1, v0, v1):
     return float(b), yb
 
 
+def _mass_invalid(name, detail):
+    raise _err(f"{name}: {detail}", f"OpenMATLAB:{name}:InvalidMass")
+
+
+def _mass_singular(name):
+    raise _err(
+        f"{name}: singular mass matrix; singular Mass / DAE is not supported.",
+        f"OpenMATLAB:{name}:SingularMassMatrix",
+    )
+
+
+def _raw_numeric_buffer(v):
+    buf = getattr(v, "backend_buffer", None)
+    if not callable(buf):
+        return None
+    try:
+        return np.asarray(buf())
+    except (TypeError, ValueError):
+        return None
+
+
+def _as_real_mass_matrix(name, raw, n):
+    """n-by-n real finite matrix. A scalar is 1-by-1 when n is 1."""
+    if raw is None:
+        _mass_invalid(name, "Mass must be a numeric matrix or a function handle.")
+    a = np.asarray(raw)
+    if np.iscomplexobj(a) and np.any(np.imag(a) != 0):
+        _mass_invalid(name, "Mass must be a real matrix.")
+    if np.iscomplexobj(a):
+        a = np.real(a)
+    try:
+        a = np.asarray(a, dtype=float)
+    except (TypeError, ValueError):
+        _mass_invalid(name, "Mass must be a numeric matrix or a function handle.")
+    if a.ndim == 0 or (a.ndim == 1 and a.size == 1) or a.size == 1:
+        if n != 1:
+            _mass_invalid(name, f"Mass must be a {n}-by-{n} matrix.")
+        M = np.asarray(a, dtype=float).reshape(1, 1)
+    elif a.ndim != 2 or a.shape != (n, n):
+        _mass_invalid(name, f"Mass must be a {n}-by-{n} matrix.")
+    else:
+        M = np.asarray(a, dtype=float)
+    if not np.all(np.isfinite(M)):
+        _mass_invalid(name, "Mass must be a finite matrix.")
+    return M
+
+
+def _factor_nonsingular_mass(name, M):
+    """One singularity check and inverse for a constant Mass, reused at every stage."""
+    try:
+        cond = float(np.linalg.cond(M))
+    except np.linalg.LinAlgError:
+        _mass_singular(name)
+    if not np.isfinite(cond) or cond > _MASS_COND_LIMIT:
+        _mass_singular(name)
+    try:
+        inv = np.linalg.inv(M)
+    except np.linalg.LinAlgError:
+        _mass_singular(name)
+    if not np.all(np.isfinite(inv)):
+        _mass_singular(name)
+    return inv
+
+
+def _solve_mass(name, M, rhs):
+    try:
+        cond = float(np.linalg.cond(M))
+    except np.linalg.LinAlgError:
+        _mass_singular(name)
+    if not np.isfinite(cond) or cond > _MASS_COND_LIMIT:
+        _mass_singular(name)
+    try:
+        k = np.linalg.solve(M, np.asarray(rhs, dtype=float).reshape(-1))
+    except np.linalg.LinAlgError:
+        _mass_singular(name)
+    k = np.asarray(k, dtype=float).reshape(-1)
+    if not np.all(np.isfinite(k)):
+        _mass_singular(name)
+    return k
+
+
+def _mstate_dependence(name, opts):
+    """'none' or 'weak'. Empty or omitted is the public default 'weak'."""
+    if opts is None:
+        return "weak"
+    chosen = _distinct_set_value(name, opts, "MStateDependence")
+    if chosen is None:
+        return "weak"
+    text = _mstate_text(chosen)
+    if text == "strong":
+        raise _err(
+            f"{name}: option 'MStateDependence' is not supported.",
+            f"OpenMATLAB:{name}:UnsupportedOption",
+        )
+    if text not in ("none", "weak"):
+        _mass_invalid(name, "MStateDependence must be 'none', 'weak', or 'strong'.")
+    return text
+
+
+class _MassModel:
+    """Nonsingular M y' = f. Constant Mass caches one inverse; handles re-solve."""
+
+    def __init__(self, name, n, kind, state, matrix=None, inverse=None, handle=None):
+        self.name = name
+        self.n = n
+        self.kind = kind
+        self.state = state
+        self.matrix = matrix
+        self.inverse = inverse
+        self.handle = handle
+
+    def _eval_handle(self, t, y):
+        from openmatlab.runtime.evaluator import EvalError
+
+        t_arg = _nd(np.array([[float(t)]]))
+        try:
+            if self.state == "none":
+                out = self.handle.call([t_arg], nargout=1)
+            else:
+                y_arg = _nd(np.asarray(y, dtype=float).reshape(-1, 1))
+                out = self.handle.call([t_arg, y_arg], nargout=1)
+        except EvalError:
+            raise
+        except Exception as exc:
+            raise _err(
+                f"{self.name}: Mass function failed ({type(exc).__name__}).",
+                f"OpenMATLAB:{self.name}:InvalidMass",
+            ) from None
+        if not out:
+            raise _err("The function returned no value.", "MATLAB:noOutput")
+        return _as_real_mass_matrix(self.name, _raw_numeric_buffer(out[0]), self.n)
+
+    def derivative(self, t, y, rhs):
+        rhs = np.asarray(rhs, dtype=float).reshape(-1)
+        if self.kind == "const":
+            k = self.inverse @ rhs
+            if not np.all(np.isfinite(k)):
+                _mass_singular(self.name)
+            return np.asarray(k, dtype=float).reshape(-1)
+        M = self._eval_handle(t, y)
+        return _solve_mass(self.name, M, rhs)
+
+
+def _mass_model(name, opts, n):
+    """The Mass model, or None when every Mass spelling is empty.
+
+    Constant matrices are checked before the first f(t, y). Handle Mass is
+    checked at each evaluation. MStateDependence is read even when Mass is empty
+    so an illegal value still errors before the step loop.
+    """
+    state = "weak"
+    if "MStateDependence" in _solver_supported_options(name):
+        state = _mstate_dependence(name, opts)
+    if opts is None or "Mass" not in _solver_supported_options(name):
+        return None
+    chosen = _distinct_set_value(name, opts, "Mass")
+    if chosen is None:
+        return None
+    if _is_function_handle(chosen):
+        kind = "time" if state == "none" else "state"
+        return _MassModel(name, n, kind, state, handle=chosen)
+    if getattr(chosen, "is_struct", False) or _mstate_text(chosen) is not None:
+        _mass_invalid(name, "Mass must be a numeric matrix or a function handle.")
+    raw = _raw_numeric_buffer(chosen)
+    if raw is None:
+        _mass_invalid(name, "Mass must be a numeric matrix or a function handle.")
+    M = _as_real_mass_matrix(name, raw, n)
+    inv = _factor_nonsingular_mass(name, M)
+    return _MassModel(name, n, "const", state, matrix=M, inverse=inv)
+
+
 def _solver(name, tab):
     def fn(args, *, nargout=2):
         if len(args) < 3:
@@ -525,6 +739,8 @@ def _solver(name, tab):
         # Every applied option is resolved here, before the first RHS call.
         h_user = float(_applied_option(name, opts, "InitialStep", 0.0))
         n = y0.size
+        # Constant Mass is factored here, before the first f(t, y).
+        mass = _mass_model(name, opts, n)
 
         def f(t, y):
             r = _callfh(fh, np.array([[t]]), y.reshape(-1, 1)).reshape(-1)
@@ -533,9 +749,15 @@ def _solver(name, tab):
                            "MATLAB:odearguments:SizeIC")
             return r
 
+        def deriv(t, y):
+            rhs = f(t, y)
+            if mass is None:
+                return rhs
+            return mass.derivative(t, y, rhs)
+
         thresh = atol / rtol
         y, t = y0.astype(float), t0
-        fy = f(t, y)
+        fy = deriv(t, y)
         h = h_user
         if h <= 0:  # MATLAB's initial step heuristic
             rh = np.max(np.abs(fy) / np.maximum(np.abs(y), thresh)) / (0.8 * rtol ** (1 / tab["order"]))
@@ -566,9 +788,9 @@ def _solver(name, tab):
             K = [fy]
             for i in range(1, len(c)):
                 yi = y + hs * sum(A[i][j] * K[j] for j in range(i))
-                K.append(f(t + c[i] * hs, yi))
+                K.append(deriv(t + c[i] * hs, yi))
             ynew = y + hs * sum(b[j] * K[j] for j in range(len(b)) if b[j])
-            fnew = f(t + hs, ynew)
+            fnew = deriv(t + hs, ynew)
             if len(K) == len(e):
                 K[-1] = fnew
             else:

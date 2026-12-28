@@ -17,6 +17,11 @@ from typing import Callable, Dict, List, Optional, Sequence
 NOT_FAILURES = ("pass", "deferred", "corpus-noise", "")
 LABEL = "corpus"
 P0 = ("internal-crash",)
+CORE_BACKLOG = "Core backlog"
+# gh resolves --milestone against open titles before IssueCreate. Inactive or missing
+# titles both surface as this prefix; ``_gh`` truncates stderr to 200 chars, so match
+# the prefix rather than the trailing ``not found``.
+_MILESTONE_UNAVAILABLE = "could not add to milestone"
 
 
 @dataclass
@@ -83,11 +88,72 @@ def existing_markers(gh: Callable[[List[str]], str] = _gh) -> Dict[str, int]:
     return found
 
 
+def _create_args(g: Group, milestone: Optional[str]) -> List[str]:
+    args = ["issue", "create", "--title", g.title, "--body", g.body(), "--label", LABEL]
+    if g.category in P0:
+        args += ["--label", "p0"]
+    if milestone:
+        args += ["--milestone", milestone]
+    return args
+
+
+def _issue_number(url: str) -> Optional[int]:
+    tail = url.rsplit("/", 1)[-1]
+    return int(tail) if tail.isdigit() else None
+
+
+def _milestone_unavailable(exc: BaseException) -> bool:
+    return _MILESTONE_UNAVAILABLE in str(exc)
+
+
+def _fallback_targets(requested: Optional[str], unavailable: set) -> List[Optional[str]]:
+    """Open requested title, else ``Core backlog``, else no milestone."""
+    if not requested:
+        return [None]
+    targets: List[Optional[str]] = []
+    if requested not in unavailable:
+        targets.append(requested)
+    if requested != CORE_BACKLOG and CORE_BACKLOG not in unavailable:
+        targets.append(CORE_BACKLOG)
+    targets.append(None)
+    return targets
+
+
+def _file_one(g: Group, milestone: Optional[str], gh: Callable[[List[str]], str],
+              have: Dict[str, int], unavailable: set) -> tuple:
+    """Create one issue; fall back only when gh reports the milestone unavailable.
+
+    gh looks the milestone up before creating, so a refused title does not open an
+    issue. Markers are re-read before any retry so a create that did land cannot
+    be filed twice. Unrelated ``RuntimeError`` values still propagate.
+    """
+    last: Optional[BaseException] = None
+    for target in _fallback_targets(milestone, unavailable):
+        try:
+            url = gh(_create_args(g, target)).strip().splitlines()[-1]
+            return _issue_number(url), "filed"
+        except RuntimeError as exc:
+            last = exc
+            if target is None or not _milestone_unavailable(exc):
+                raise
+            unavailable.add(target)
+            have.update(existing_markers(gh))
+            if g.marker in have:
+                return have[g.marker], "exists"
+    raise last  # pragma: no cover — chain always ends with a no-milestone attempt
+
+
 def file_issues(groups: Sequence[Group], *, min_count: int = 1, limit: int = 50, dry_run: bool = False,
                 milestone: Optional[str] = None, gh: Callable[[List[str]], str] = _gh) -> List[tuple]:
-    """File new groups; returns ``[(group, issue-or-None, action)]`` with action ``filed|exists|would-file``."""
+    """File new groups; returns ``[(group, issue-or-None, action)]`` with action ``filed|exists|would-file``.
+
+    When ``milestone`` is set and that title is inactive or missing, filing retries
+    under ``Core backlog``, then with no milestone. Dry-run and a call with no
+    ``milestone`` make no extra ``gh`` calls.
+    """
     have = existing_markers(gh)
     done = []
+    unavailable: set = set()
     for g in groups:
         if g.count < min_count and g.category not in P0:
             continue
@@ -99,13 +165,13 @@ def file_issues(groups: Sequence[Group], *, min_count: int = 1, limit: int = 50,
         if dry_run:
             done.append((g, None, "would-file"))
             continue
-        args = ["issue", "create", "--title", g.title, "--body", g.body(), "--label", LABEL]
-        if g.category in P0:
-            args += ["--label", "p0"]
         if milestone:
-            args += ["--milestone", milestone]
-        url = gh(args).strip().splitlines()[-1]
-        num = int(url.rsplit("/", 1)[-1]) if url.rsplit("/", 1)[-1].isdigit() else None
+            num, action = _file_one(g, milestone, gh, have, unavailable)
+            have[g.marker] = num
+            done.append((g, num, action))
+            continue
+        url = gh(_create_args(g, None)).strip().splitlines()[-1]
+        num = _issue_number(url)
         have[g.marker] = num
         done.append((g, num, "filed"))
     return done
