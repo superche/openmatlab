@@ -1722,6 +1722,24 @@ test_cases:
     status: active
     env: unit
 
+  - id: tc.ode_mass
+    kind: unit
+    title: nonsingular Mass matrix on ode45 and ode23 (#1089)
+    features: [numerics.ode_quad_opt]
+    use_cases: [uc.matrix_first_repl]
+    impl: tests/unit/test_ode_mass.py
+    status: active
+    env: unit
+
+  - id: tc.ode_mass_bdd
+    kind: bdd
+    title: ODE Mass matrix Gherkin scenarios (#1089)
+    features: [numerics.ode_quad_opt]
+    use_cases: [uc.matrix_first_repl]
+    impl: tests/bdd/test_ode_mass_bdd.py
+    status: active
+    env: unit
+
   - id: tc.stats_m3
     kind: unit
     title: quantile/prctile, moving-window statistics, histc (Epic #628)

@@ -410,9 +410,9 @@ features:
     name: ode45/ode23, odeset, integral2, quad, integral ArrayValued, fminbnd, optimset
     status: done
     depends_on: []
-    spec: docs/design/ISSUE-1088-ode-events.md
-    notes: "MATLAB error control and Refine output; iterated Gauss-Kronrod; Brent fminbnd; M3-E3. ode45/ode23 raise on a nonempty unimplemented option, including a case alias or a nonscalar options struct; odeset copies with the same shape and alias rule, and an explicit name-value still clears; InitialStep is resolved before f(t, y) (#1085). A legal Events handle on ode45/ode23 locates zeros, stops when isterminal is set, filters direction, and returns te/ye/ie plus sol.xe/ye/ie (#1088). deval is not implemented. Mass and stiff solvers remain #1089 and #1090"
-    tests: [tests/unit/test_ode_quad_opt.py, tests/bdd/test_ode_quad_opt_bdd.py]
+    spec: docs/design/ISSUE-1089-ode-mass.md
+    notes: "MATLAB error control and Refine output; iterated Gauss-Kronrod; Brent fminbnd; M3-E3. ode45/ode23 raise on a nonempty unimplemented option, including a case alias or a nonscalar options struct; odeset copies with the same shape and alias rule, and an explicit name-value still clears; InitialStep is resolved before f(t, y) (#1085). A legal Events handle on ode45/ode23 locates zeros, stops when isterminal is set, filters direction, and returns te/ye/ie plus sol.xe/ye/ie (#1088). ode45/ode23 apply a nonsingular Mass matrix: constant, M(t) with MStateDependence='none', or M(t, y) with the default or 'weak'; singular Mass and MassSingular / MvPattern / InitialSlope / MStateDependence='strong' error (#1089). deval is not implemented. Stiff solvers remain #1090"
+    tests: [tests/unit/test_ode_quad_opt.py, tests/bdd/test_ode_quad_opt_bdd.py, tests/unit/test_ode_mass.py, tests/bdd/test_ode_mass_bdd.py]
 
   - id: numerics.stats_m3
     layer: numerics
