@@ -125,6 +125,9 @@ def save_figures(m, figs: List[GObj], path: str) -> None:
             z.writestr("figure.json", json.dumps(doc))
     except OSError as e:
         raise _err(f"Unable to write file {path}: {e.strerror or e}.", "MATLAB:savefig:FileNotWritable") from None
+    from openmatlab.runtime.functions import note_private_fs_change
+
+    note_private_fs_change()
 
 
 def _all_refs(f: GObj):
@@ -493,6 +496,9 @@ def render_to_file(m, o: GObj, path: str, fmt: str, dpi: float, background=None,
         raise _err(f"Unable to write file {path}: {e.strerror or e}.", "MATLAB:print:FileWriteError") from None
     finally:
         mfig.set_size_inches(*old)
+    from openmatlab.runtime.functions import note_private_fs_change
+
+    note_private_fs_change()
 
 
 def _exportgraphics(ev, args, nargout):

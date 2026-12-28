@@ -6,6 +6,7 @@ language boundary that the faster paths must keep identical.
 
 from __future__ import annotations
 
+import math
 import os
 from pathlib import Path
 
@@ -426,3 +427,76 @@ def test_mfile_too_many_inputs_and_missing_outputs_keep_errors(tmp_path):
     repl.run_line("try, b = noout(); eb = 0; catch, eb = 1; end")
     assert _f64(session.workspace, "ea").reshape(-1)[0] == 1.0
     assert _f64(session.workspace, "eb").reshape(-1)[0] == 1.0
+
+
+def test_zero_base_negative_exponent_returns_signed_inf():
+    ws = _run("a = 0^-1; b = 0.^(-1); c = (-0)^(-1); d = 0^(-0.5);")
+    a = _f64(ws, "a").reshape(-1)[0]
+    b = _f64(ws, "b").reshape(-1)[0]
+    c = _f64(ws, "c").reshape(-1)[0]
+    d = _f64(ws, "d").reshape(-1)[0]
+    assert np.isposinf(a) and not np.signbit(a) and math.copysign(1.0, a) > 0
+    assert np.isposinf(b) and not np.signbit(b) and (1.0 / b) == 0.0
+    assert np.isneginf(c) and np.signbit(c) and math.copysign(1.0, 1.0 / c) < 0
+    assert np.isposinf(d) and not np.signbit(d) and math.copysign(1.0, d) > 0
+
+
+def test_path_lookup_sees_writers_inside_one_script(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "drv.m").write_text(
+        "\n".join(
+            [
+                "try, z = latepath(); miss = 0; catch, miss = 1; end",
+                "fid = fopen('latepath.m', 'w');",
+                "fprintf(fid, 'function r = latepath()\\nr = 11;\\nend\\n');",
+                "fclose(fid);",
+                "a = latepath();",
+                "fid2 = fopen('fwfn.m', 'w');",
+                "fwrite(fid2, 1);",
+                "fclose(fid2);",
+                "ef = exist('fwfn', 'file');",
+                "dlmwrite('dlmfn.m', 1);",
+                "ed = exist('dlmfn', 'file');",
+                "writematrix(1, 'wmfn.m');",
+                "ew = exist('wmfn', 'file');",
+                "delete('latepath.m');",
+                "try, b = latepath(); gone = 0; catch, gone = 1; end",
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    session, repl = _session()
+    repl.run_line(f"addpath('{tmp_path.as_posix()}'); drv;")
+    assert _f64(session.workspace, "miss").reshape(-1)[0] == 1.0
+    assert _f64(session.workspace, "a").reshape(-1)[0] == 11.0
+    assert _f64(session.workspace, "ef").reshape(-1)[0] == 2.0
+    assert _f64(session.workspace, "ed").reshape(-1)[0] == 2.0
+    assert _f64(session.workspace, "ew").reshape(-1)[0] == 2.0
+    assert _f64(session.workspace, "gone").reshape(-1)[0] == 1.0
+
+
+def test_private_lookup_sees_writers_inside_one_script(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "caller.m").write_text("function r = caller()\nr = late();\nend\n", encoding="utf-8")
+    (tmp_path / "drv.m").write_text(
+        "\n".join(
+            [
+                "try, z = caller(); miss = 0; catch, miss = 1; end",
+                "mkdir('private');",
+                "fid = fopen(fullfile('private', 'late.m'), 'w');",
+                "fprintf(fid, 'function r = late()\\nr = 7;\\nend\\n');",
+                "fclose(fid);",
+                "a = caller();",
+                "delete(fullfile('private', 'late.m'));",
+                "try, b = caller(); gone = 0; catch, gone = 1; end",
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    session, repl = _session()
+    repl.run_line(f"addpath('{tmp_path.as_posix()}'); drv;")
+    assert _f64(session.workspace, "miss").reshape(-1)[0] == 1.0
+    assert _f64(session.workspace, "a").reshape(-1)[0] == 7.0
+    assert _f64(session.workspace, "gone").reshape(-1)[0] == 1.0

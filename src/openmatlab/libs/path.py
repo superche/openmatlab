@@ -77,11 +77,16 @@ class ToolboxPath:
         hits = state["hits"]
         gen = _PATH_GEN
         slot = hits.get(name)
-        # Same generation: the search tree has not been marked dirty, so skip posix.stat.
+        # Same generation: reuse the hit only while the watched directory mtimes stay put.
         if slot is not None and slot[0] == gen:
-            return slot[2]
-        # Generation changed: always re-search. A same-second write or a coarse
-        # mtime clock can leave directory stamps looking unchanged.
+            try:
+                if all(os.stat(d).st_mtime_ns == mt for d, mt in slot[1]):
+                    return slot[2]
+            except OSError:
+                pass
+        # Generation changed, or a watched mtime moved: always re-search. A
+        # same-second write can leave directory stamps looking unchanged, so a
+        # generation bump still forces a fresh search.
         found, watched = self._search_mfile(name)
         if watched is not None:
             hits[name] = (gen, watched, found)

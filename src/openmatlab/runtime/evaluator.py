@@ -2877,7 +2877,8 @@ def _scalar_pow(x, y):
         return None
     try:
         r = x ** y
-    except (OverflowError, ValueError):
+    except (OverflowError, ValueError, ZeroDivisionError):
+        # 0 ** negative: Python raises; the NumPy path returns signed Inf.
         return None
     if type(r) is complex:
         return None

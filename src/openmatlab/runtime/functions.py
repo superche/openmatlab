@@ -547,18 +547,19 @@ class FunctionResolver:
         cache = self.__dict__.setdefault("_private_dirs", {})
         gen = _PRIVATE_GEN
         hit = cache.get(pdir)
-        # Same generation: the tree has not been marked dirty, so skip posix.stat.
-        if hit is not None and hit[0] == gen:
-            names = hit[2]
-            return None if not names else names.get(name)
         try:
             st = os.stat(pdir)
         except OSError:
             cache[pdir] = (gen, None, None)
             return None
         stamp = (st.st_mtime_ns, st.st_ctime_ns, getattr(st, "st_ino", 0), st.st_size, st.st_nlink)
-        # Generation changed: always re-list. A same-second write or a coarse
-        # mtime clock can leave the stamp looking unchanged.
+        # Same generation and stamp: skip the directory listing. A stamp change
+        # still re-lists even if a writer did not bump the generation.
+        if hit is not None and hit[0] == gen and hit[1] == stamp:
+            names = hit[2]
+            return None if not names else names.get(name)
+        # Generation or stamp changed: always re-list. A same-second write or a
+        # coarse mtime clock can leave part of the stamp looking unchanged.
         names = {}
         try:
             with os.scandir(pdir) as entries:

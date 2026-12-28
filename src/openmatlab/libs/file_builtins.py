@@ -132,6 +132,9 @@ def _fclose(args, *, nargout=1):
         for f in _FILES.values():
             f.fh.close()
         _FILES.clear()
+        from openmatlab.runtime.functions import note_private_fs_change
+
+        note_private_fs_change()
         return (_num(0),)
     fid = int(_scalar(args[0], "fclose"))
     if fid in (0, 1, 2):
@@ -159,6 +162,9 @@ def _write_fid(fid: int, text: str) -> int:
         if f is None:
             raise _err("Invalid file identifier. Use fopen to generate a valid file identifier.", "MATLAB:FileIO:InvalidFid")
         f.fh.write(data)
+        from openmatlab.runtime.functions import note_private_fs_change
+
+        note_private_fs_change()
     return len(data)
 
 
@@ -657,6 +663,9 @@ def _write_table(name, a, delim, prec):
     a = np.atleast_2d(np.asarray(a, dtype=float))
     text = "".join(delim.join(_fmt_num(x, prec) for x in row) + "\n" for row in a)
     Path(name).expanduser().write_text(text, encoding=ENC)
+    from openmatlab.runtime.functions import note_private_fs_change
+
+    note_private_fs_change()
 
 
 def _writematrix(args, *, nargout=1):
@@ -710,6 +719,9 @@ def _dlmwrite(args, *, nargout=1):
     p = Path(name).expanduser()
     with open(p, "a" if append else "w", encoding=ENC, newline="") as fh:
         fh.write(text)
+    from openmatlab.runtime.functions import note_private_fs_change
+
+    note_private_fs_change()
     return ()
 
 

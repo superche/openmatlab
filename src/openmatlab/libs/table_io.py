@@ -1421,10 +1421,13 @@ def _write(name, fn, lines, delim, mode="overwrite"):
                         if fh.read(1) not in (b"\n", b"\r"):
                             fh.write(b"\n")
                     fh.write(data)
-            return
-        path.write_text(text_out, encoding=ENC)
+        else:
+            path.write_text(text_out, encoding=ENC)
     except OSError:
         raise _err(f"Unable to open file '{name}' for writing.", f"MATLAB:{fn}:FileOpenError") from None
+    from openmatlab.runtime.functions import note_private_fs_change
+
+    note_private_fs_change()
 
 
 def _writetable(args, *, nargout=1):
