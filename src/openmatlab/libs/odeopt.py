@@ -218,6 +218,8 @@ _DEFAULT_SOLVER_OPTIONS = _APPLIED_OPTIONS | _EVENT_OPTIONS
 _SOLVER_SUPPORTED_OPTIONS = {
     "ode45": _DEFAULT_SOLVER_OPTIONS | _MASS_OPTIONS,
     "ode23": _DEFAULT_SOLVER_OPTIONS | _MASS_OPTIONS,
+    # ode15s keeps its own set. Mass and Events stay off even though ode45/ode23 apply them.
+    "ode15s": _APPLIED_OPTIONS,
 }
 _OPTION_CHECK_ORDER = ("Mass",) + tuple(
     f for f in ODE_FIELDS if f not in _APPLIED_OPTIONS and f not in ("Events", "Mass")
@@ -372,18 +374,34 @@ def _mstate_text(v):
     return None if text is None else text.lower()
 
 
-def _reject_unimplemented_options(name, opts):
+def _option_check_order(supported):
+    """Mass first. Events is checked when this solver does not apply it.
+
+    ode45 and ode23 locate a legal Events handle, so their order matches
+    ``_OPTION_CHECK_ORDER``. ode15s does not apply Events, and the shared
+    order omits that field, so it is inserted here.
+    """
+    order = list(_OPTION_CHECK_ORDER)
+    if "Events" not in supported and "Events" not in order:
+        order.insert(1, "Events")
+    return tuple(order)
+
+
+def _reject_unimplemented_options(name, opts, supported=None):
     """Refuse a requested option this solver does not apply, before any f(t, y) call.
 
     Every case spelling is inspected. An empty canonical field does not hide
     ``events`` or ``mass``. Only ``_OFF_DEFAULT_OPTIONS`` may be the text off.
     A solver applies Mass only when its own supported-option set names it.
     ``MStateDependence='strong'`` stays unsupported even when Mass is applied.
+    ``supported`` is the calling solver's own set when given. Otherwise the
+    name selects the set, so ode15s still rejects Mass without that argument.
     """
     if opts is None:
         return
-    supported = _solver_supported_options(name)
-    for opt in _OPTION_CHECK_ORDER:
+    if supported is None:
+        supported = _solver_supported_options(name)
+    for opt in _option_check_order(supported):
         for v in _matching_fields(opts, opt):
             if _value_unset(v):
                 continue
@@ -985,8 +1003,11 @@ def _fminbnd(args, *, nargout=1):
 
 
 def register(builtins: Dict[str, Callable]) -> None:
+    from openmatlab.libs.ode_stiff import ode15s
+
     builtins["ode45"] = _solver("ode45", _DP)
     builtins["ode23"] = _solver("ode23", _BS)
+    builtins["ode15s"] = ode15s
     builtins["odeset"] = _setter("odeset", ODE_FIELDS)
     builtins["odeget"] = _getter("odeget")
     builtins["optimset"] = _setter("optimset", OPT_FIELDS)
