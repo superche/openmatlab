@@ -64,7 +64,7 @@ class MethodInfo:
     def __call__(self, args, *, nargout=1, prebind=None):
         tok = _CTX.set(_CTX.get() + (self.owner,))
         try:
-            return self.fn(list(args), nargout=nargout, prebind=prebind)
+            return self.fn(args if type(args) is list else list(args), nargout=nargout, prebind=prebind)
         finally:
             _CTX.reset(tok)
 
@@ -403,7 +403,7 @@ class ClassConstructor:
         self.info = info
 
     def __call__(self, args, *, nargout=1):
-        return (construct(self.info, list(args)),)
+        return (construct(self.info, args if type(args) is list else list(args)),)
 
 
 def construct(info: ClassInfo, args: list, obj: Optional["ClassInstance"] = None):

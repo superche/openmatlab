@@ -118,6 +118,10 @@ def _fopen(args, *, nargout=1):
     while fid in _FILES:
         fid += 1
     _FILES[fid] = _File(fh, name, perm)
+    if any(c in mode for c in "wax+"):
+        from openmatlab.runtime.functions import note_private_fs_change
+
+        note_private_fs_change()
     return (_num(fid), _char(""))
 
 
@@ -128,6 +132,9 @@ def _fclose(args, *, nargout=1):
         for f in _FILES.values():
             f.fh.close()
         _FILES.clear()
+        from openmatlab.runtime.functions import note_private_fs_change
+
+        note_private_fs_change()
         return (_num(0),)
     fid = int(_scalar(args[0], "fclose"))
     if fid in (0, 1, 2):
@@ -136,6 +143,9 @@ def _fclose(args, *, nargout=1):
     if f is None:
         raise _err("Invalid file identifier. Use fopen to generate a valid file identifier.", "MATLAB:FileIO:InvalidFid")
     f.fh.close()
+    from openmatlab.runtime.functions import note_private_fs_change
+
+    note_private_fs_change()
     return (_num(0),)
 
 
@@ -152,6 +162,9 @@ def _write_fid(fid: int, text: str) -> int:
         if f is None:
             raise _err("Invalid file identifier. Use fopen to generate a valid file identifier.", "MATLAB:FileIO:InvalidFid")
         f.fh.write(data)
+        from openmatlab.runtime.functions import note_private_fs_change
+
+        note_private_fs_change()
     return len(data)
 
 
@@ -459,6 +472,9 @@ def _fwrite(args, *, nargout=1):
         info = np.iinfo(dt)
         a = np.clip(np.round(np.nan_to_num(a)), info.min, info.max)
     f.fh.write(a.astype(dt.newbyteorder("<")).tobytes())
+    from openmatlab.runtime.functions import note_private_fs_change
+
+    note_private_fs_change()
     return (_num(a.size),)
 
 
@@ -484,6 +500,9 @@ def _delete(args, *, nargout=1):
             if os.path.isdir(h):
                 raise _err(f"delete: '{h}' is a folder; use rmdir", "MATLAB:DELETE:Permission")
             os.remove(h)
+            from openmatlab.runtime.functions import note_private_fs_change
+
+            note_private_fs_change()
     return ()
 
 
@@ -535,6 +554,9 @@ def _mkdir(args, *, nargout=1):
         os.makedirs(path)
     except OSError as exc:
         return (NDArrayValue(np.array([[False]])), _char(str(exc)), _char("MATLAB:MKDIR:OSError"))
+    from openmatlab.runtime.functions import note_private_fs_change
+
+    note_private_fs_change()
     return (NDArrayValue(np.array([[True]])), _char(""), _char(""))
 
 
@@ -545,6 +567,9 @@ def _rmdir(args, *, nargout=1):
     rec = len(args) > 1 and _text(args[1], "rmdir") == "s"
     try:
         shutil.rmtree(path) if rec else os.rmdir(path)
+        from openmatlab.runtime.functions import note_private_fs_change
+
+        note_private_fs_change()
     except OSError as exc:
         if nargout >= 1:
             return (NDArrayValue(np.array([[False]])), _char(str(exc)))
@@ -638,6 +663,9 @@ def _write_table(name, a, delim, prec):
     a = np.atleast_2d(np.asarray(a, dtype=float))
     text = "".join(delim.join(_fmt_num(x, prec) for x in row) + "\n" for row in a)
     Path(name).expanduser().write_text(text, encoding=ENC)
+    from openmatlab.runtime.functions import note_private_fs_change
+
+    note_private_fs_change()
 
 
 def _writematrix(args, *, nargout=1):
@@ -691,6 +719,9 @@ def _dlmwrite(args, *, nargout=1):
     p = Path(name).expanduser()
     with open(p, "a" if append else "w", encoding=ENC, newline="") as fh:
         fh.write(text)
+    from openmatlab.runtime.functions import note_private_fs_change
+
+    note_private_fs_change()
     return ()
 
 
@@ -794,6 +825,9 @@ def _save(ev, args, nargout):
             a = np.atleast_2d(np.asarray(v.backend_buffer(), dtype=float))
             lines.extend(" ".join(f"{x: .7e}" for x in row) for row in a)
         Path(fname).write_text("\n".join(lines) + "\n")
+        from openmatlab.runtime.functions import note_private_fs_change
+
+        note_private_fs_change()
         return ()
     if "-append" in opts and os.path.exists(fname):
         try:
@@ -808,6 +842,9 @@ def _save(ev, args, nargout):
         raise _err(str(exc), "MATLAB:save:unsupportedType") from None
     except OSError as exc:
         raise _err(f"Unable to write file {fname}: {exc.strerror}.", "MATLAB:save:permissionDenied") from None
+    from openmatlab.runtime.functions import note_private_fs_change
+
+    note_private_fs_change()
     return ()
 
 

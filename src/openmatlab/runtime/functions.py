@@ -45,6 +45,42 @@ class ClassFile:
 
 _LOADED: Dict[Tuple[str, str], Any] = {}
 
+# Private-directory listing generation. eval_stmt and filesystem mutations bump
+# this so a later lookup re-reads the tree; lookups that share a generation skip
+# posix.stat when the cached stamp is still current.
+_PRIVATE_GEN = 0
+_RUNTIME_BITS = None
+
+
+def note_private_fs_change() -> None:
+    """Drop the private-directory fast path after a tree or statement boundary."""
+    global _PRIVATE_GEN
+    _PRIVATE_GEN += 1
+    from openmatlab.libs.path import note_path_fs_change
+
+    note_path_fs_change()
+
+
+def _runtime_bits():
+    """Lazy evaluator/workspace/callstack imports; MFileCallable runs this hot."""
+    global _RUNTIME_BITS
+    bits = _RUNTIME_BITS
+    if bits is None:
+        from openmatlab.runtime.evaluator import (
+            EvalError,
+            Evaluator,
+            _BreakSignal,
+            _ContinueSignal,
+            _ReturnSignal,
+        )
+        from openmatlab.runtime.workspace import Workspace
+        from openmatlab.runtime import callstack as _cs
+
+        bits = _RUNTIME_BITS = (
+            EvalError, Evaluator, _BreakSignal, _ContinueSignal, _ReturnSignal, Workspace, _cs,
+        )
+    return bits
+
 
 def load_mfile(path: Path) -> FunctionDef | Script:
     """Load a .m file as a function or a script.
@@ -169,13 +205,19 @@ class _SharedWorkspace:
         return self._parent if name in self._shared else self._own
 
     def get(self, name: str):
-        return self._ws(name).get(name)
+        if name in self._shared:
+            return self._parent.get(name)
+        return self._own.get(name)
 
     def set(self, name: str, value: Any) -> None:
         self._ws(name).set(name, value)
 
     def __contains__(self, name: object) -> bool:
-        return name in self._ws(name)  # type: ignore[arg-type]
+        if not isinstance(name, str):
+            return False
+        if name in self._shared:
+            return name in self._parent
+        return name in self._own
 
     def clear(self, *names: str) -> None:
         if not names:
@@ -301,29 +343,31 @@ class MFileCallable:
         nargout: int = 1,
         prebind: Optional[Dict[str, Value]] = None,
     ) -> Sequence[Value]:
-        from openmatlab.runtime.evaluator import (
-    EvalError,
-    Evaluator,
-    _BreakSignal,
-    _ContinueSignal,
-    _ReturnSignal,
-)
-        from openmatlab.runtime.workspace import Workspace
+        EvalError, Evaluator, _BreakSignal, _ContinueSignal, _ReturnSignal, Workspace, _cs = _runtime_bits()
 
-        inputs = list(self.defn.inputs)
-        variadic_in = bool(inputs) and inputs[-1] == "varargin"
-        fixed_in = inputs[:-1] if variadic_in else inputs
-        if not variadic_in and len(args) > len(inputs):
+        sig = getattr(self, "_sig", None)
+        if sig is None:
+            inputs = tuple(self.defn.inputs)
+            outputs = tuple(self.defn.outputs)
+            variadic_in = bool(inputs) and inputs[-1] == "varargin"
+            variadic_out = bool(outputs) and outputs[-1] == "varargout"
+            sig = (
+                inputs,
+                outputs,
+                variadic_in,
+                variadic_out,
+                inputs[:-1] if variadic_in else inputs,
+                outputs[:-1] if variadic_out else outputs,
+            )
+            self._sig = sig
+        inputs, outputs, variadic_in, variadic_out, fixed_in, fixed_out = sig
+        n_args = len(args)
+        if not variadic_in and n_args > len(inputs):
             raise EvalError("Too many input arguments.", "MATLAB:TooManyInputs")
-        outputs = list(self.defn.outputs)
-        variadic_out = bool(outputs) and outputs[-1] == "varargout"
-        if not variadic_out and nargout > max(len(outputs), 1):
+        if not variadic_out and nargout > (len(outputs) if outputs else 1):
             raise EvalError("Too many output arguments.", "MATLAB:TooManyOutputs")
-        ws = (
-            _SharedWorkspace(self.parent_ws, self.shared)
-            if self.parent_ws is not None
-            else Workspace()
-        )
+        parent_ws = self.parent_ws
+        ws = _SharedWorkspace(parent_ws, self.shared) if parent_ws is not None else Workspace()
         base_scope = self.scope if self.scope is not None else self.resolver
         local: Dict[str, Any] = {}
         # Most functions have no nested or local functions. Remember that and skip the scan.
@@ -356,17 +400,19 @@ class MFileCallable:
                         parent_ws=ws, shared=shared,
                     )
         scope = _ScopedResolver(base_scope, local) if local else base_scope
-        for fn in local.values():
-            # nested/local functions see each other and the enclosing scope
-            fn.scope = scope
-        for name, val in (prebind or {}).items():  # constructor output pre-set to the default object (M8)
-            ws.set(name, val)
+        if local:
+            for fn in local.values():
+                # nested/local functions see each other and the enclosing scope
+                fn.scope = scope
+        if prebind:
+            for name, val in prebind.items():  # constructor output pre-set to the default object (M8)
+                ws.set(name, val)
         for name, val in zip(fixed_in, args):
             ws.set(name, val)  # any MATLAB value (cell, struct, handle, ...) (#531)
         if variadic_in:
             from openmatlab.runtime.cell_value import CellValue
 
-            extra = list(args[len(fixed_in):])
+            extra = args[len(fixed_in):]
             ws.set("varargin", CellValue(rows=(tuple(extra),)) if extra else CellValue(rows=()))
         ev = Evaluator(
             workspace=ws,
@@ -375,22 +421,36 @@ class MFileCallable:
             plots=self.plots,
         )
         ev._return_ok += 1
-        ev._nargs = (len(args), nargout)
-        ev._persist_key = (str(self.source_path), self.defn.name)
-        from openmatlab.runtime import callstack as _cs
-
-        frame = _cs.Frame(str(self.source_path) if self.source_path else "",
-                          _cs.frame_name(self.source_path, self.defn.name, self.qualname),
-                          getattr(self.defn, "_line", 0))
+        ev._nargs = (n_args, nargout)
+        src = self.source_path
+        label = getattr(self, "_frame_label", None)
+        if label is None or label[3] is not src or label[4] != self.qualname:
+            file_s = str(src) if src else ""
+            label = (
+                file_s,
+                _cs.frame_name(src, self.defn.name, self.qualname),
+                getattr(self.defn, "_line", 0),
+                src,
+                self.qualname,
+            )
+            self._frame_label = label
+        ev._persist_key = (label[0], self.defn.name)
+        frame = _cs.Frame(label[0], label[1], label[2])
         ev._frame = frame
         frame.ev = ev
+        body = self.defn.body
+        flat = kind == "flat"
         try:
             try:
                 with _cs.entering(frame):
-                    for stmt in self.defn.body:
-                        if isinstance(stmt, (FunctionDef, LocalFunction)):
-                            continue  # bound above as nested/local functions
-                        ev.eval_stmt(stmt)
+                    if flat:
+                        for stmt in body:
+                            ev.eval_stmt(stmt)
+                    else:
+                        for stmt in body:
+                            if isinstance(stmt, (FunctionDef, LocalFunction)):
+                                continue  # bound above as nested/local functions
+                            ev.eval_stmt(stmt)
             except _ReturnSignal:
                 pass  # early exit; collect assigned outputs below
             except _BreakSignal:
@@ -401,8 +461,19 @@ class MFileCallable:
             ev._return_ok -= 1
         if not outputs:
             return ()
-        want = max(nargout, 1)
-        fixed_out = outputs[:-1] if variadic_out else outputs
+        want = nargout if nargout > 1 else 1
+        if not variadic_out and len(fixed_out) == 1 and nargout <= 1:
+            try:
+                return (ws.get(fixed_out[0]),)
+            except KeyError:
+                # Statement form (nargout == 0) may leave the output unset (MATLAB).
+                if nargout >= 1:
+                    raise EvalError(
+                        f'Output argument "{fixed_out[0]}" (and possibly others) not assigned a value '
+                        f'in the execution with "{self.defn.name}" function.',
+                        "MATLAB:unassignedOutputs",
+                    ) from None
+                return ()
         outs: List[Value] = []
         for o in fixed_out:
             try:
@@ -463,24 +534,49 @@ class FunctionResolver:
         fr = _cs.top()
         if fr is None or not fr.file:
             return None
+        caller = fr.file
+        if not os.path.isabs(caller):
+            caller = os.path.abspath(caller)
         pmap = self.__dict__.setdefault("_private_of_file", {})
-        pdir = pmap.get(fr.file)
+        pdir = pmap.get(caller)
         if pdir is None:
-            d = Path(fr.file).parent
-            pdir = pmap[fr.file] = d if d.name == "private" else d / "private"
+            parent = os.path.dirname(caller)
+            pdir = parent if os.path.basename(parent) == "private" else os.path.join(parent, "private")
+            pmap[caller] = pdir
+            pmap[fr.file] = pdir
         cache = self.__dict__.setdefault("_private_dirs", {})
-        try:
-            mtime = os.stat(pdir).st_mtime_ns  # still checked every call: new private files are seen
-        except OSError:
-            return None
+        gen = _PRIVATE_GEN
         hit = cache.get(pdir)
-        if hit is None or hit[0] != mtime:
-            names = {}
-            for f in pdir.iterdir():
-                if f.suffix in (".m", ".M") and f.is_file():
-                    names.setdefault(f.stem, f.resolve())
-            hit = cache[pdir] = (mtime, names)
-        return hit[1].get(name)
+        try:
+            st = os.stat(pdir)
+        except OSError:
+            cache[pdir] = (gen, None, None)
+            return None
+        stamp = (st.st_mtime_ns, st.st_ctime_ns, getattr(st, "st_ino", 0), st.st_size, st.st_nlink)
+        # Same generation and stamp: skip the directory listing. A stamp change
+        # still re-lists even if a writer did not bump the generation.
+        if hit is not None and hit[0] == gen and hit[1] == stamp:
+            names = hit[2]
+            return None if not names else names.get(name)
+        # Generation or stamp changed: always re-list. A same-second write or a
+        # coarse mtime clock can leave part of the stamp looking unchanged.
+        names = {}
+        try:
+            with os.scandir(pdir) as entries:
+                for ent in entries:
+                    fn = ent.name
+                    if fn.endswith(".m") or fn.endswith(".M"):
+                        try:
+                            is_file = ent.is_file()
+                        except OSError:
+                            is_file = False
+                        if is_file:
+                            names.setdefault(fn[:-2], Path(ent.path).resolve())
+        except OSError:
+            cache[pdir] = (gen, None, None)
+            return None
+        cache[pdir] = (gen, stamp, names)
+        return names.get(name)
 
     def resolve(self, name: str) -> CallableFunction:
         key = name.lower()
@@ -522,9 +618,16 @@ class FunctionResolver:
         return self.path.find_mfile(name)
 
     def _load(self, mfile: Path, name: str = "") -> MFileCallable:
+        raw = str(mfile)
+        hit = self._cache.get(raw)
+        if hit is not None:
+            return hit
         key = str(mfile.resolve())
-        if key in self._cache:
-            return self._cache[key]
+        if key != raw:
+            hit = self._cache.get(key)
+            if hit is not None:
+                self._cache[raw] = hit
+                return hit
         if self._numerics is None:
             raise RuntimeError(
                 "FunctionResolver.bind_runtime(numerics) required before loading .m"
@@ -552,6 +655,8 @@ class FunctionResolver:
                 self._cache.pop(key, None)
                 raise
             _cd.register_class(ctor.info)
+            if raw != key:
+                self._cache[raw] = ctor
             return ctor
         defn = parse_mfile(mfile)
         fn = MFileCallable(
@@ -562,4 +667,6 @@ class FunctionResolver:
             source_path=mfile,
         )
         self._cache[key] = fn
+        if raw != key:
+            self._cache[raw] = fn
         return fn

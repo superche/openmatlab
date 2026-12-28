@@ -48,19 +48,30 @@ class Workspace:
             ref = refs.get(name)
             if ref is not None:
                 return ref[name]
+        n = len(frames)
+        if n == 1:
+            return frames[0][name]
         try:
             return frames[-1][name]
         except KeyError:
             pass
-        for i in range(len(frames) - 2, -1, -1):
+        i = n - 2
+        while i >= 0:
+            frame = frames[i]
             try:
-                return frames[i][name]
+                return frame[name]
             except KeyError:
-                continue
+                i -= 1
         raise KeyError(name)
 
     def __contains__(self, name: object) -> bool:
-        return name in self._refs[-1] or any(name in frame for frame in self._frames)
+        if not isinstance(name, str):
+            return name in self._refs[-1] or any(name in frame for frame in self._frames)
+        try:
+            self.get(name)
+            return True
+        except KeyError:
+            return False
 
     def set(self, name: str, value: Value) -> None:
         ref = self._refs[-1].get(name)

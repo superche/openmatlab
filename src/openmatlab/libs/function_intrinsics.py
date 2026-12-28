@@ -138,6 +138,9 @@ def _eval(ev, args, nargout):
     catch_code = _text(args[1], "eval") if len(args) > 1 else None
 
     def run(src):
+        from openmatlab.runtime.functions import note_private_fs_change
+
+        note_private_fs_change()
         stmts = parse(src)
         if nargout >= 1 and len(stmts) == 1 and isinstance(stmts[0], ast.ExprStmt):
             return (ev.eval_expr(stmts[0].expr),)  # v = eval('expr'): value, no display

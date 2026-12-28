@@ -33,6 +33,9 @@ class ReplSession:
     def run_line(self, source: str) -> None:
         from openmatlab.lang.parser import parse
         from openmatlab.runtime.evaluator import EvalError, Evaluator
+        from openmatlab.runtime.functions import note_private_fs_change
+
+        note_private_fs_change()
 
         if self.session.numerics is None:
             raise EvalError('NumPy backend required: pip install -e ".[dev]"')

@@ -9,7 +9,7 @@ from openmatlab.lang.parser import parse
 from openmatlab.numerics.backend import ArrayBackend
 from openmatlab.runtime import callstack as _callstack
 from openmatlab.runtime import debugger as _debugger
-from openmatlab.runtime.functions import FunctionResolver
+from openmatlab.runtime.functions import FunctionResolver, note_private_fs_change
 from openmatlab.runtime.value import Array, Value
 from openmatlab.runtime.workspace import Workspace
 
@@ -17,6 +17,41 @@ import numpy as _np
 from openmatlab.numerics.ndarray_value import NDArrayValue as _NDArrayValue
 
 _F64 = _np.dtype(_np.float64)
+_CLASSDEF_SUBS = None
+_INVOKE_MODS = None
+_CELL_VALUE = None
+
+
+def _classdef_subs():
+    global _CLASSDEF_SUBS
+    mod = _CLASSDEF_SUBS
+    if mod is None:
+        from openmatlab.runtime import classdef_subs as mod
+
+        _CLASSDEF_SUBS = mod
+    return mod
+
+
+def _cell_value_cls():
+    global _CELL_VALUE
+    cls = _CELL_VALUE
+    if cls is None:
+        from openmatlab.runtime.cell_value import CellValue as cls
+
+        _CELL_VALUE = cls
+    return cls
+
+
+def _invoke_mods():
+    global _INVOKE_MODS
+    mods = _INVOKE_MODS
+    if mods is None:
+        from openmatlab.libs import function_intrinsics as _fi
+        from openmatlab.runtime import classdef as _cd
+        from openmatlab.runtime import frames as _frames
+
+        mods = _INVOKE_MODS = (_fi, _cd, _frames)
+    return mods
 
 if TYPE_CHECKING:
     from openmatlab.host.plot_surface import PlotSurface
@@ -84,6 +119,7 @@ class Evaluator:
 
     def eval_program(self, stmts: Sequence[ast.Stmt]) -> Optional[Value]:
         last: Optional[Value] = None
+        note_private_fs_change()  # re-read private trees at a program boundary
         self._return_ok += 1
         try:
             try:
@@ -211,9 +247,7 @@ class Evaluator:
                 if plain:
                     return self._eval_array_assign(stmt)
         if isinstance(stmt, (ast.ArrayAssign, ast.CellAssign, ast.ChainAssign)):  # subsasgn overloads (O-E4)
-            from openmatlab.runtime import classdef_subs as _cs
-
-            out = _cs.try_asgn(self, stmt.target, stmt.value)
+            out = _classdef_subs().try_asgn(self, stmt.target, stmt.value)
             if out is not None:
                 return out
         if isinstance(stmt, ast.Assign):
@@ -340,7 +374,8 @@ class Evaluator:
     def eval_expr(self, expr: ast.Expr) -> Value:
         t = type(expr)  # exact-type fast paths for the hottest nodes (#797)
         if t is _AST_NUM:
-            return self.numerics.from_scalar(expr.value)
+            v = expr.value
+            return _NDArrayValue.from_f64(v) if type(v) is float else self.numerics.from_scalar(v)
         if t is _AST_BINOP:
             return self._eval_binop(expr)
         if t is _AST_NAME:
@@ -353,14 +388,25 @@ class Evaluator:
             if r is not None:
                 return r
         if isinstance(expr, _SUBS_NODES):  # subsref overloads (O-E4)
-            from openmatlab.runtime import classdef_subs as _cs
-
-            r = _cs.try_ref(self, expr)
-            if r is not None:
-                if not r:
-                    self._no_output = self.numerics.from_nested([])
-                    return self._no_output
-                return r[0]
+            skip_subs = False
+            if t is _AST_INDEX or t is _AST_CALL:
+                tgt = expr.target if t is _AST_INDEX else expr.func
+                if type(tgt) is _AST_NAME:
+                    try:
+                        bound = self.workspace.get(tgt.id)
+                    except KeyError:
+                        # Unbound names are functions or missing; try_ref returns None.
+                        skip_subs = True
+                    else:
+                        if type(bound) is _NDArrayValue:
+                            skip_subs = True
+            if not skip_subs:
+                r = _classdef_subs().try_ref(self, expr)
+                if r is not None:
+                    if not r:
+                        self._no_output = self.numerics.from_nested([])
+                        return self._no_output
+                    return r[0]
         if isinstance(expr, ast.FuncHandleExpr):
             from openmatlab.runtime.function_handle import FunctionHandleValue
             name = expr.name
@@ -1397,21 +1443,22 @@ class Evaluator:
 
     def _cs_values(self, a) -> list:
         """Values of one list-context element: s.f and c{...} expand to their cs-list (#766)."""
-        from openmatlab.runtime.cell_value import CellValue
-
         if isinstance(a, ast.FieldExpr):
             from openmatlab.runtime import struct_eval as _se
 
             return _se.expand(self, a)
         if isinstance(a, ast.CellIndexExpr):
             t = a.target
-            if isinstance(t, ast.Name) and t.id in self.workspace:
-                target = self.workspace.get(t.id)
-            elif isinstance(t, (ast.Name, ast.CellIndexExpr)):
+            if type(t) is _AST_NAME:
+                try:
+                    target = self.workspace.get(t.id)
+                except KeyError:
+                    target = None
+            elif isinstance(t, ast.CellIndexExpr):
                 target = None
             else:
                 target = self.eval_expr(t)
-            if isinstance(target, CellValue):
+            if type(target) is _cell_value_cls():
                 idxs = list(a.indices)
                 if len(idxs) > 2:
                     res = self._cell_nd_select(target, idxs, "cell index")
@@ -1445,10 +1492,7 @@ class Evaluator:
             r = _cde.call(self, target_expr, arg_exprs, nargout)
             if r is not None:
                 return r
-        if not (
-            isinstance(target_expr, ast.Name)
-            and not self._name_bound(target_expr.id)
-        ):
+        if type(target_expr) is not _AST_NAME or self._name_bound(target_expr.id):
             if nargout != 1:
                 from openmatlab.runtime.function_handle import FunctionHandleValue
 
@@ -1485,12 +1529,11 @@ class Evaluator:
             if nargout != 1:
                 raise EvalError("run: only one output supported")
             return (self._builtin_run(arg_exprs),)
-        from openmatlab.libs import function_intrinsics as _fi
-        from openmatlab.runtime import classdef as _cd
-        from openmatlab.runtime import frames as _frames
+        _fi, _cd, _frames = _invoke_mods()
 
         args = None
-        if key in _cd.method_names(self.functions):  # f(obj, ...) runs obj's method f first (MATLAB precedence, M8)
+        method_names = getattr(self.functions, "_om_method_names", None)
+        if method_names and key in method_names:  # f(obj, ...) runs obj's method f first (MATLAB precedence, M8)
             try:
                 args = self._eval_call_args(arg_exprs)
             except EvalError:
@@ -1570,11 +1613,14 @@ class Evaluator:
             return False
 
     def _name_bound(self, name: str) -> bool:
-        try:
-            self.workspace.get(name)
-            return True
-        except KeyError:
-            return False
+        ws = self.workspace
+        frames = getattr(ws, "_frames", None)
+        # Common function-body lookup: one frame, no global/persistent aliases.
+        if frames is not None and len(frames) == 1:
+            refs = ws._refs[0]
+            if not refs:
+                return name in frames[0]
+        return name in ws
 
     def _builtin_plot(self, arg_exprs: List[ast.Expr]) -> Array:
         if self.plots is None:
@@ -1784,23 +1830,21 @@ class Evaluator:
         return outs[0] if outs else self.numerics.from_nested([])
 
     def _eval_binop(self, expr: ast.BinOp) -> Value:
-        from openmatlab.runtime.char_value import CharValue
-        import numpy as np
-        from openmatlab.numerics.ndarray_value import NDArrayValue
-
         op = expr.op
         if op in ("&&", "||"):
             return self._eval_short_circuit(expr)
         lv = self.eval_expr(expr.left)
         rv = self.eval_expr(expr.right)
-        if type(lv) is NDArrayValue and type(rv) is NDArrayValue and (
-            op in _FAST_SCALAR_OPS or op in ("&", "|")
+        if type(lv) is _NDArrayValue and type(rv) is _NDArrayValue and (
+            op in _FAST_SCALAR_OPS or op in ("&", "|", ".^", "^")
         ):
             r = _fast_scalar_binop(op, lv, rv)
             if r is not None:
                 return r
         if getattr(lv, "is_object", False) or getattr(rv, "is_object", False):  # (Epic #539)
             return self._object_binop(op, lv, rv)
+
+        from openmatlab.runtime.char_value import CharValue
 
         def _as_numeric(v: Value, side: str) -> Array:
             if isinstance(v, CharValue):
@@ -2684,7 +2728,9 @@ def _py_f64(v):
     if type(scalar) is float:
         return scalar
     buf = v._buf
-    if buf is not None and buf.shape == (1, 1) and (buf.dtype is _F64 or buf.dtype == _F64):
+    if buf is None:
+        return None
+    if buf.shape == (1, 1) and (buf.dtype is _F64 or buf.dtype == _F64):
         return float(buf[0, 0])
     return None
 
@@ -2811,6 +2857,11 @@ def _fast_scalar_binop(op, a, b):
         return None
     if op in ("/", "./") and y == 0.0:
         return None  # numpy's inf/nan rules
+    if op in (".^", "^"):
+        r = _scalar_pow(x, y)
+        if r is None:
+            return None
+        return _NDArrayValue.from_f64(r)
     r = _FAST_SCALAR_OPS[op](x, y)
     if type(r) is bool:
         return _NDArrayValue.from_logical(r)
@@ -2818,6 +2869,20 @@ def _fast_scalar_binop(op, a, b):
 
 
 import math as _math
+
+
+def _scalar_pow(x, y):
+    """Real 1×1 power. None when the general path must promote to complex."""
+    if x < 0.0 and y == y and y != _math.floor(y):
+        return None
+    try:
+        r = x ** y
+    except (OverflowError, ValueError, ZeroDivisionError):
+        # 0 ** negative: Python raises; the NumPy path returns signed Inf.
+        return None
+    if type(r) is complex:
+        return None
+    return float(r)
 
 
 def _round_away(x: float) -> float:

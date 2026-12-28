@@ -1081,6 +1081,9 @@ def _saveas(ev, args, nargout):
         raise _err("saveas: no graphics backend available.", "MATLAB:saveas:noBackend")
     m.render(f)
     be.save_figure(int(f.id), path, ext)
+    from openmatlab.runtime.functions import note_private_fs_change
+
+    note_private_fs_change()
     return ()
 
 
