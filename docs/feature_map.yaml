@@ -722,12 +722,12 @@ features:
 
   - id: libs.control_lti
     layer: libs
-    name: continuous-time SISO tf, feedback, and step
+    name: continuous-time SISO tf, feedback, step, and lsim
     status: partial
     depends_on: [numerics.numpy_backend, runtime.evaluator]
-    notes: "M22 Cut 1 (#1091). Continuous-time proper SISO tf object, feedback, and step by exact ZOH matrix-exponential discretisation using the existing expm. option-b control_tb now returns computable values. Non-goals of this slice: lsim, ss, discrete time, MIMO, delays, improper models, bode/nyquist/margin, pidtune, a full control toolbox. signal_tb bode and option-d remain stubs."
-    tests: [tests/unit/test_control_lti.py, tests/bdd/test_control_lti_bdd.py, tests/unit/test_control_step_dispatch.py]
-    cases: [tc.control_lti, tc.control_lti_bdd, tc.control_step_dispatch]
+    notes: "M22 Cut 1 and Cut 2 (#1091). Continuous-time proper SISO tf object, feedback, step by exact ZOH matrix-exponential discretisation, and lsim(sys, u, t) by FOH augmented matrix-exponential discretisation, both using the existing expm. option-b control_tb now returns computable values for tf, step, and feedback. Non-goals of this slice: ss, discrete time, MIMO, delays, improper models, lsim optional arguments (x0, method, state output, multiple systems), bode/nyquist/margin, pidtune, a full control toolbox. signal_tb bode and option-d remain stubs."
+    tests: [tests/unit/test_control_lti.py, tests/bdd/test_control_lti_bdd.py, tests/unit/test_control_step_dispatch.py, tests/unit/test_control_lsim.py, tests/bdd/test_control_lsim_bdd.py, tests/unit/test_control_lsim_dispatch.py]
+    cases: [tc.control_lti, tc.control_lti_bdd, tc.control_step_dispatch, tc.control_lsim, tc.control_lsim_bdd, tc.control_lsim_dispatch]
 
   - id: libs.analyst_story
     layer: libs

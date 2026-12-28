@@ -3062,3 +3062,31 @@ test_cases:
     status: active
     env: unit
 
+  - id: tc.control_lsim
+    kind: unit
+    title: continuous-time SISO lsim with FOH matrix-exponential discretisation (M22 Cut 2, #1091)
+    features: [libs.control_lti]
+    use_cases: [uc.matrix_first_repl]
+    impl: tests/unit/test_control_lsim.py
+    status: active
+    env: unit
+
+  - id: tc.control_lsim_bdd
+    kind: bdd
+    title: continuous-time SISO lsim Gherkin (M22 Cut 2, #1091)
+    features: [libs.control_lti]
+    use_cases: [uc.matrix_first_repl]
+    impl: tests/bdd/test_control_lsim_bdd.py
+    status: active
+    env: unit
+
+  - id: tc.control_lsim_dispatch
+    kind: unit
+    title: statement calls to nested, local, and private lsim keep the user function (M22 Cut 2, #1091)
+    features: [libs.control_lti]
+    use_cases: [uc.matrix_first_repl]
+    impl: tests/unit/test_control_lsim_dispatch.py
+    status: active
+    env: unit
+
+
