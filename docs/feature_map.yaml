@@ -720,6 +720,15 @@ features:
     tests: [tests/unit/test_missing_values.py, tests/bdd/test_missing_values_bdd.py]
     cases: [tc.missing_values, tc.missing_values_bdd]
 
+  - id: libs.control_lti
+    layer: libs
+    name: continuous-time SISO tf, feedback, and step
+    status: partial
+    depends_on: [numerics.numpy_backend, runtime.evaluator]
+    notes: "M22 Cut 1 (#1091). Continuous-time proper SISO tf object, feedback, and step by exact ZOH matrix-exponential discretisation using the existing expm. option-b control_tb now returns computable values. Non-goals of this slice: lsim, ss, discrete time, MIMO, delays, improper models, bode/nyquist/margin, pidtune, a full control toolbox. signal_tb bode and option-d remain stubs."
+    tests: [tests/unit/test_control_lti.py, tests/bdd/test_control_lti_bdd.py]
+    cases: [tc.control_lti, tc.control_lti_bdd]
+
   - id: libs.analyst_story
     layer: libs
     name: analyst field-assay story (read, wash, groupsummary, writetable CSV)

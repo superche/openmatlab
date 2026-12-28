@@ -19,13 +19,13 @@ Historical option stubs remain under `option-{a,b,c,d}/`.
 
 ## Control examples in this directory
 
-`tf` and `step` in [`option-b/toolboxes/control_tb/commands.py`](option-b/toolboxes/control_tb/commands.py) return the strings `tf(...)` and `step(...)`. [`option-d/bundles/control_mfe/__init__.py`](option-d/bundles/control_mfe/__init__.py) registers `step` the same way and returns a panel-label string. These are architectural stubs from the plugin-shape samples. They do not build a transfer-function value, and they do not compute a step response. This is not a computational control toolbox.
+[`option-b/toolboxes/control_tb/commands.py`](option-b/toolboxes/control_tb/commands.py) now builds a continuous-time SISO `tf` object and computes `step` and `feedback` numerically. [`option-d/bundles/control_mfe/__init__.py`](option-d/bundles/control_mfe/__init__.py) still registers `step` as a panel-label string. The option-b sample is a Cut 1 slice (`tf` / `step` / `feedback`), not a full control toolbox: `lsim`, `ss`, discrete time, MIMO, and `bode` are out of this slice. The `signal_tb` `bode` command remains a string stub.
 
 [中文](#本目录里的控制示例).
 
 ## 本目录里的控制示例
 
-[`option-b/toolboxes/control_tb/commands.py`](option-b/toolboxes/control_tb/commands.py) 里的 `tf` 与 `step` 返回字符串 `tf(...)` 和 `step(...)`。[`option-d/bundles/control_mfe/__init__.py`](option-d/bundles/control_mfe/__init__.py) 以同样方式注册 `step`，并返回一段面板标签字符串。它们是插件形态示例里的架构桩。它们不构造传递函数的值，也不计算阶跃响应。这不是可计算的控制工具箱。
+[`option-b/toolboxes/control_tb/commands.py`](option-b/toolboxes/control_tb/commands.py) 现在构造连续时间 SISO `tf` 对象，并数值计算 `step` 与 `feedback`。[`option-d/bundles/control_mfe/__init__.py`](option-d/bundles/control_mfe/__init__.py) 仍把 `step` 注册为返回面板标签字符串。option-b 示例是第一刀切片（`tf` / `step` / `feedback`），不是完整控制工具箱：`lsim`、`ss`、离散时间、MIMO 与 `bode` 不在本切片内。`signal_tb` 的 `bode` 仍是字符串桩。
 
 [English](#control-examples-in-this-directory).
 

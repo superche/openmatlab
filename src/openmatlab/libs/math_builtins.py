@@ -1373,4 +1373,4 @@ def register(builtins: Dict[str, Callable]) -> None:
 
 
 # statement forms that print / return nothing (MATLAB): handled by the evaluator
-STATEMENT_ZERO = {"tic", "toc", "rng", "enumeration", "methods", "properties", "dbstack"}  # last three: M8 O-E5 listings
+STATEMENT_ZERO = {"tic", "toc", "rng", "enumeration", "methods", "properties", "dbstack", "step"}  # last three: M8 O-E5 listings; step: M22 Cut 1

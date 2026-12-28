@@ -3017,3 +3017,21 @@ test_cases:
     status: active
     env: unit
 
+  - id: tc.control_lti
+    kind: unit
+    title: continuous-time SISO tf, feedback, and ZOH step (M22 Cut 1, #1091)
+    features: [libs.control_lti]
+    use_cases: [uc.matrix_first_repl]
+    impl: tests/unit/test_control_lti.py
+    status: active
+    env: unit
+
+  - id: tc.control_lti_bdd
+    kind: bdd
+    title: continuous-time SISO tf, feedback, and step Gherkin (M22 Cut 1, #1091)
+    features: [libs.control_lti]
+    use_cases: [uc.matrix_first_repl]
+    impl: tests/bdd/test_control_lti_bdd.py
+    status: active
+    env: unit
+
