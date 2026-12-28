@@ -12,6 +12,7 @@ from __future__ import annotations
 from typing import List, Optional, Tuple
 
 from openmatlab.lang import ast_nodes as ast
+from openmatlab.numerics.ndarray_value import NDArrayValue
 from openmatlab.runtime import classdef as cd
 
 Level = Tuple[str, object]  # ('.', name) | ('()', [values]) | ('{}', [values])
@@ -209,9 +210,17 @@ def default_asgn(ev, base, levels: List[Level], val):
 def try_ref(ev, expr, nargout=1):
     """Overloaded subsref for an object-rooted indexing expression, or None."""
     st = _steps(expr)
-    if st is None or not ev._name_bound(st[0]):
+    if st is None:
         return None
-    obj = ev.workspace.get(st[0])
+    try:
+        obj = ev.workspace.get(st[0])
+    except KeyError:
+        return None
+    # Plain numeric / logical arrays never overload subsref. classdef objects,
+    # subclasses, chebfun, function handles, cells, structs and tables do not
+    # use this exact type, so they keep the original dispatch.
+    if type(obj) is NDArrayValue:
+        return None
     if getattr(obj, "native_subs", False):  # table (M10): Python-level indexing of the whole chain
         from openmatlab.runtime import table_subs as ts
 

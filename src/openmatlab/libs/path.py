@@ -6,16 +6,24 @@ from dataclasses import dataclass, field
 from pathlib import Path
 import os
 import stat as _stat
-import time
 from typing import Dict, FrozenSet, List, Optional, Sequence, Tuple
 
-_LISTINGS: Dict[str, Tuple[int, FrozenSet[str]]] = {}
+_LISTINGS: Dict[str, Tuple[int, int, FrozenSet[str]]] = {}
+
+# Lookup generation. A repeated find_mfile of the same name skips posix.stat
+# while this stays put; addpath/rmpath, eval/program boundaries and filesystem
+# mutations bump it so a same-second write cannot hide behind a coarse mtime.
+_PATH_GEN = 0
+
+
+def note_path_fs_change() -> None:
+    """Drop the find_mfile skip-stat path after the search tree may have changed."""
+    global _PATH_GEN
+    _PATH_GEN += 1
 
 
 def _listing(d: str) -> Optional[FrozenSet[str]]:
-    """Names in directory ``d`` (None if not a directory), cached on its mtime (#797);
-    a directory modified in the last 2 s is re-listed every time (coarse mtime clocks):
-    adding, removing or renaming a file changes the directory mtime, so new files are seen."""
+    """Names in directory ``d`` (None if not a directory), cached on mtime and lookup generation."""
     try:
         st = os.stat(d)
     except OSError:
@@ -23,14 +31,15 @@ def _listing(d: str) -> Optional[FrozenSet[str]]:
     if not _stat.S_ISDIR(st.st_mode):
         return None
     hit = _LISTINGS.get(d)
-    if hit is not None and hit[0] == st.st_mtime_ns:
-        return hit[1]
+    gen = _PATH_GEN
+    if hit is not None and hit[0] == st.st_mtime_ns and hit[1] == gen:
+        return hit[2]
     try:
         names = frozenset(os.listdir(d))
     except OSError:
         return None
-    if time.time_ns() - st.st_mtime_ns > 2_000_000_000:  # racy-git rule: never cache a just-touched dir
-        _LISTINGS[d] = (st.st_mtime_ns, names)
+    # Same-second writes bump the generation, so a matching mtime is not enough.
+    _LISTINGS[d] = (st.st_mtime_ns, gen, names)
     return names
 
 
@@ -46,10 +55,12 @@ class ToolboxPath:
             self.entries.extend(resolved)
         else:
             self.entries[0:0] = resolved
+        note_path_fs_change()
 
     def rmpath(self, *paths: str | Path) -> None:
         remove = {Path(p).expanduser().resolve() for p in paths}
         self.entries = [e for e in self.entries if e not in remove]
+        note_path_fs_change()
 
     def list(self) -> Sequence[Path]:
         return tuple(self.entries)
@@ -64,16 +75,18 @@ class ToolboxPath:
             state["tops"] = tops
             state["hits"] = {}
         hits = state["hits"]
+        gen = _PATH_GEN
         slot = hits.get(name)
-        if slot is not None:
-            try:
-                if all(os.stat(d).st_mtime_ns == mt for d, mt in slot[0]):
-                    return slot[1]
-            except OSError:
-                pass
+        # Same generation: the search tree has not been marked dirty, so skip posix.stat.
+        if slot is not None and slot[0] == gen:
+            return slot[2]
+        # Generation changed: always re-search. A same-second write or a coarse
+        # mtime clock can leave directory stamps looking unchanged.
         found, watched = self._search_mfile(name)
         if watched is not None:
-            hits[name] = (watched, found)
+            hits[name] = (gen, watched, found)
+        else:
+            hits.pop(name, None)
         return found
 
     def _search_mfile(self, name: str):

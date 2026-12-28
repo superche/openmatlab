@@ -34,7 +34,8 @@ class NDArrayValue:
     def from_f64(cls, value: float) -> "NDArrayValue":
         self = object.__new__(cls)
         self._buf = None
-        self._scalar = value
+        # Keep a Python float so 1×1 doubles stay on the _scalar path.
+        self._scalar = value if type(value) is float else float(value)
         return self
 
     @classmethod
