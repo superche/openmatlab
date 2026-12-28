@@ -322,7 +322,7 @@ class Evaluator:
                 elif key in _mb.STATEMENT_ZERO and key in getattr(self.functions, "builtins", {}):
                     _b = self.functions.builtins[key]
                     take_zero = True
-                    if key == "step":
+                    if key in ("step", "lsim"):
                         # Nested, local, and private step must win; this shortcut skips resolve().
                         try:
                             take_zero = self.functions.resolve(tgt.id) is _b

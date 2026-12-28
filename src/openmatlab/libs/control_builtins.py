@@ -1,4 +1,4 @@
-"""Continuous-time SISO ``tf``, ``feedback``, and ``step`` (M22 Cut 1)."""
+"""Continuous-time SISO ``tf``, ``feedback``, ``step``, and ``lsim`` (M22)."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ import numpy as np
 
 from openmatlab.numerics.ndarray_value import NDArrayValue
 from openmatlab.runtime.cell_value import CellValue
-from openmatlab.runtime.lti_value import TfValue, auto_time_grid, feedback_tf, step_response
+from openmatlab.runtime.lti_value import TfValue, auto_time_grid, feedback_tf, lsim_response, step_response
 from openmatlab.runtime.value import Array, Value
 
 
@@ -171,7 +171,64 @@ def _step(args: Sequence[Value], *, nargout: int = 1) -> Sequence[Value]:
     return (yv, tv)
 
 
+def _lsim_real_vector(name: str, v: Value) -> np.ndarray:
+    ident = "OpenMATLAB:lsim:InvalidArgument"
+    if _is_cell(v) or not isinstance(v, Array) or getattr(v, "is_object", False) or getattr(v, "is_string", False):
+        raise _err(f"lsim: {name} must be a real numeric vector.", ident)
+    buf = np.asarray(v.backend_buffer())
+    if np.iscomplexobj(buf) and np.any(np.asarray(buf).imag):
+        raise _err(f"lsim: {name} must be real.", ident)
+    arr = np.asarray(buf.real if np.iscomplexobj(buf) else buf, dtype=np.float64)
+    if arr.ndim > 2 or (arr.ndim == 2 and arr.size > 0 and min(arr.shape) > 1):
+        raise _err(f"lsim: {name} must be a vector.", ident)
+    flat = arr.reshape(-1, order="F")
+    if not np.all(np.isfinite(flat)):
+        raise _err(f"lsim: {name} must be finite.", ident)
+    return flat
+
+
+def _lsim_check_time(t: np.ndarray) -> None:
+    ident = "OpenMATLAB:lsim:InvalidArgument"
+    n = int(t.size)
+    if n < 2:
+        raise _err("lsim: time vector must have at least two samples.", ident)
+    if float(t[0]) != 0.0:
+        raise _err("lsim: time vector must start at 0.", ident)
+    dt = np.diff(t)
+    if not np.all(dt > 0):
+        raise _err("lsim: time vector must be strictly monotonically increasing.", ident)
+    h = float((t[-1] - t[0]) / (n - 1))
+    tol = max(1e-9 * h, 8.0 * float(np.spacing(abs(float(t[-1])))))
+    if float(np.max(np.abs(dt - h))) > tol:
+        raise _err("lsim: time vector must be equally spaced.", ident)
+
+
+def _lsim(args: Sequence[Value], *, nargout: int = 1) -> Sequence[Value]:
+    if nargout > 2:
+        raise _err("lsim: too many output arguments.", "OpenMATLAB:lsim:UnsupportedUsage")
+    if len(args) < 3:
+        raise _err("lsim: usage lsim(sys, u, t).", "OpenMATLAB:lsim:InvalidArgument")
+    if len(args) > 3:
+        raise _err("lsim: unsupported usage.", "OpenMATLAB:lsim:UnsupportedUsage")
+    if not isinstance(args[0], TfValue):
+        raise _err("lsim: expected a continuous-time SISO tf object.", "OpenMATLAB:lsim:InvalidArgument")
+    u = _lsim_real_vector("u", args[1])
+    t = _lsim_real_vector("t", args[2])
+    if u.size != t.size:
+        raise _err("lsim: u and t must have the same length.", "OpenMATLAB:lsim:InvalidArgument")
+    _lsim_check_time(t)
+    y = lsim_response(args[0], u, t)
+    if nargout == 0:
+        _plot_step(t, y)
+        return ()
+    yv, tv = _col(y), _col(t)
+    if nargout == 1:
+        return (yv,)
+    return (yv, tv)
+
+
 def register(builtins: Dict[str, Callable]) -> None:
     builtins["tf"] = _tf
     builtins["feedback"] = _feedback
     builtins["step"] = _step
+    builtins["lsim"] = _lsim

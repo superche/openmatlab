@@ -280,3 +280,40 @@ def step_response(sys: TfValue, t: np.ndarray) -> np.ndarray:
         y[k] = float(C @ x + D)
         tprev = float(t[k])
     return y
+
+
+def lsim_response(sys: TfValue, u: np.ndarray, t: np.ndarray) -> np.ndarray:
+    """FOH sample of the zero-state response on an equally spaced grid.
+
+    On each interval the input is the straight line between samples. The
+    discretisation is one matrix exponential of the (n+2)-by-(n+2) augmented
+    plant; ``h`` is constant, so that exponential is formed once.
+    """
+    from openmatlab.numerics.numpy_backend import expm
+
+    u = np.asarray(u, dtype=np.float64).reshape(-1)
+    t = np.asarray(t, dtype=np.float64).reshape(-1)
+    A, B, C, D = _controllable(sys)
+    if A is None:
+        return np.asarray(D * u, dtype=np.float64)
+
+    n = int(A.shape[0])
+    h = float((t[-1] - t[0]) / (t.size - 1))
+    M = np.zeros((n + 2, n + 2), dtype=np.float64)
+    M[:n, :n] = A
+    M[:n, n] = B
+    M[n, n + 1] = 1.0
+    E = np.asarray(expm(M * h), dtype=np.float64)
+    Ad = E[:n, :n]
+    gamma0 = E[:n, n]
+    gamma1 = E[:n, n + 1]
+    x = np.zeros(n, dtype=np.float64)
+    y = np.empty(t.size, dtype=np.float64)
+    last = t.size - 1
+    for k in range(t.size):
+        uk = float(u[k])
+        y[k] = float(C @ x + D * uk)
+        if k < last:
+            slope = (float(u[k + 1]) - uk) / h
+            x = Ad @ x + gamma0 * uk + gamma1 * slope
+    return y
