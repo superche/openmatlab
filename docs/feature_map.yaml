@@ -852,8 +852,8 @@ features:
     name: Sandboxed corpus runner (openmatlab run)
     status: done
     depends_on: [host.repl]
-    notes: "openmatlab run FILE --timeout S --json [--parse-only]: one subprocess per script, fresh workdir/HOME, stdin /dev/null, MPLBACKEND=Agg, rlimits AS/CPU/FSIZE, process-group kill on timeout, verdict via side file (Epic #761, M12 C02)"
-    tests: [tests/unit/test_corpus_runner.py, tests/bdd/test_corpus_runner_bdd.py]
+    notes: "openmatlab run FILE --timeout S --json [--parse-only]: one subprocess per script, fresh workdir/HOME, stdin /dev/null, MPLBACKEND=Agg, rlimits AS/CPU/FSIZE, process-group kill on timeout, verdict via side file (Epic #761, M12 C02). On macOS the runner warms the Matplotlib font cache once and copies only fontlist files into each sandbox so a short script stays inside its timeout (References #1083)"
+    tests: [tests/unit/test_corpus_runner.py, tests/bdd/test_corpus_runner_bdd.py, tests/unit/test_corpus_runner_macos_font_cache.py]
 
   - id: qa.corpus_manifest
     layer: qa

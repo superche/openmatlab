@@ -2180,6 +2180,15 @@ test_cases:
     status: active
     env: unit
 
+  - id: tc.corpus_runner_macos_font_cache
+    kind: unit
+    title: macOS corpus runner seeds a private Matplotlib font-cache copy (References #1083)
+    features: [qa.corpus_runner]
+    use_cases: [uc.matrix_first_repl]
+    impl: tests/unit/test_corpus_runner_macos_font_cache.py
+    status: active
+    env: unit
+
   - id: tc.corpus_manifest
     kind: unit
     title: Corpus manifest, runtime fetch and licence allow-list (Epic #762)

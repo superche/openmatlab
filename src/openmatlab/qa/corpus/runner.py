@@ -22,6 +22,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field
@@ -249,6 +250,68 @@ def _env(home: Path, result: Path) -> dict:
     return keep
 
 
+# macOS: a fresh HOME makes Matplotlib rebuild its font cache (~seconds) on every
+# child. Warm that cache once per runner process and copy only the font list
+# into each sandbox. Linux and Windows keep the original HOME-only path.
+_MACOS_FONT_CACHE_LOCK = threading.Lock()
+_MACOS_FONT_CACHE_DIR: Optional[Path] = None
+_MACOS_FONT_CACHE_READY = False
+_FONT_CACHE_GLOB = "fontlist*.json"
+
+
+def _font_cache_files(directory: Path) -> List[Path]:
+    if not directory.is_dir():
+        return []
+    return sorted(p for p in directory.glob(_FONT_CACHE_GLOB) if p.is_file())
+
+
+def _warmup_macos_font_cache() -> Optional[Path]:
+    """Build Matplotlib's font list once. Returns the cache directory or None."""
+    cache_home = Path(tempfile.mkdtemp(prefix="om-mpl-fontcache-"))
+    cache_dir = cache_home / ".matplotlib"
+    cache_dir.mkdir()
+    env = {k: v for k, v in os.environ.items() if k in ("PATH", "LANG", "LC_ALL", "PYTHONPATH", "VIRTUAL_ENV")}
+    env.update(HOME=str(cache_home), TMPDIR=str(cache_home), MPLCONFIGDIR=str(cache_dir), MPLBACKEND="Agg")
+    subprocess.run(
+        [sys.executable, "-c", "import matplotlib; matplotlib.use('Agg'); import matplotlib.pyplot"],
+        env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False, timeout=120,
+    )
+    return cache_dir if _font_cache_files(cache_dir) else None
+
+
+def _macos_font_cache_dir() -> Optional[Path]:
+    """Return the warmed font-cache directory, building it at most once."""
+    global _MACOS_FONT_CACHE_DIR, _MACOS_FONT_CACHE_READY
+    with _MACOS_FONT_CACHE_LOCK:
+        if _MACOS_FONT_CACHE_READY:
+            return _MACOS_FONT_CACHE_DIR
+        try:
+            _MACOS_FONT_CACHE_DIR = _warmup_macos_font_cache()
+        except Exception:
+            _MACOS_FONT_CACHE_DIR = None
+        _MACOS_FONT_CACHE_READY = True
+        return _MACOS_FONT_CACHE_DIR
+
+
+def _seed_macos_font_cache(home: Path) -> None:
+    """Copy warmed font-cache files into this sandbox. Never raises."""
+    if sys.platform != "darwin":
+        return
+    try:
+        src = _macos_font_cache_dir()
+        if src is None:
+            return
+        files = _font_cache_files(src)
+        if not files:
+            return
+        dest = home / ".matplotlib"
+        dest.mkdir(exist_ok=True)
+        for item in files:
+            shutil.copy2(item, dest / item.name)
+    except Exception:
+        pass
+
+
 def _cap(text: str) -> str:
     return text if len(text) <= OUTPUT_CAP else text[:OUTPUT_CAP] + "\n... [output truncated]\n"
 
@@ -407,6 +470,7 @@ def run_one(path: Path | str, *, timeout: float = DEFAULT_TIMEOUT, mode: str = "
         if input_lines:
             (work / ".openmatlab-input").write_text("\n".join(input_lines) + "\n", encoding="utf-8")
             env["OPENMATLAB_INPUT"] = str(work / ".openmatlab-input")
+        _seed_macos_font_cache(work)
         cmd = [sys.executable, "-m", "openmatlab.qa.corpus._child", str(target), mode, str(src.parent)]
         t0 = time.monotonic()
         fo, fe = work / ".stdout", work / ".stderr"
