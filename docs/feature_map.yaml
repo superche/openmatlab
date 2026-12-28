@@ -726,8 +726,8 @@ features:
     status: partial
     depends_on: [numerics.numpy_backend, runtime.evaluator]
     notes: "M22 Cut 1 (#1091). Continuous-time proper SISO tf object, feedback, and step by exact ZOH matrix-exponential discretisation using the existing expm. option-b control_tb now returns computable values. Non-goals of this slice: lsim, ss, discrete time, MIMO, delays, improper models, bode/nyquist/margin, pidtune, a full control toolbox. signal_tb bode and option-d remain stubs."
-    tests: [tests/unit/test_control_lti.py, tests/bdd/test_control_lti_bdd.py]
-    cases: [tc.control_lti, tc.control_lti_bdd]
+    tests: [tests/unit/test_control_lti.py, tests/bdd/test_control_lti_bdd.py, tests/unit/test_control_step_dispatch.py]
+    cases: [tc.control_lti, tc.control_lti_bdd, tc.control_step_dispatch]
 
   - id: libs.analyst_story
     layer: libs

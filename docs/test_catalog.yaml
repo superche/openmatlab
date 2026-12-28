@@ -3035,3 +3035,12 @@ test_cases:
     status: active
     env: unit
 
+  - id: tc.control_step_dispatch
+    kind: unit
+    title: statement calls to nested, local, and private step keep the user function (M22 Cut 1, #1091)
+    features: [libs.control_lti]
+    use_cases: [uc.matrix_first_repl]
+    impl: tests/unit/test_control_step_dispatch.py
+    status: active
+    env: unit
+
