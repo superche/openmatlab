@@ -72,13 +72,10 @@ def _caught(code):
 def test_unimplemented_ode_options_error_before_integration():
     """A set, unimplemented option errors and does not call the ODE or bind outputs."""
     cases = [
-        ("ode45", "odeset('Mass', eye(2))", "option 'Mass'", "UnsupportedOption"),
-        ("ode23", "odeset('Mass', @(t) 1)", "option 'Mass'", "UnsupportedOption"),
-        ("ode45", "struct('mass', eye(2))", "option 'Mass'", "UnsupportedOption"),
+        ("ode45", "struct('nonnegative', 1)", "option 'NonNegative'", "UnsupportedOption"),
         ("ode45", "odeset('RelTol', 1e-8, 'Jacobian', [0 -1; 1 0], 'Events', @(t, y) y)",
          "option 'Jacobian'", "UnsupportedOption"),
-        ("ode45", "odeset('Events', @(t, y) y, 'Mass', 1)", "option 'Mass'", "UnsupportedOption"),
-        ("ode23", "odeset('Mass', eye(2), 'Events', @(t, y) y)", "option 'Mass'", "UnsupportedOption"),
+        ("ode23", "odeset('NonNegative', 1, 'Events', @(t, y) y)", "option 'NonNegative'", "UnsupportedOption"),
         ("ode45", "odeset('Events', @(t, y) y, 'NormControl', 'on')", "option 'NormControl'", "UnsupportedOption"),
         ("ode23", "odeset('NonNegative', 1)", "option 'NonNegative'", "UnsupportedOption"),
         ("ode45", "odeset('OutputFcn', @(t, y, flag) 0)", "option 'OutputFcn'", "UnsupportedOption"),
@@ -94,7 +91,7 @@ def test_unimplemented_ode_options_error_before_integration():
         ("ode45", "odeset('MaxOrder', 2)", "option 'MaxOrder'", "UnsupportedOption"),
         ("ode45", "odeset('MassSingular', 'yes')", "option 'MassSingular'", "UnsupportedOption"),
         ("ode45", "odeset('MassSingular', 'no')", "option 'MassSingular'", "UnsupportedOption"),
-        ("ode45", "odeset('MStateDependence', 'none')", "option 'MStateDependence'", "UnsupportedOption"),
+        ("ode45", "odeset('MStateDependence', 'strong')", "option 'MStateDependence'", "UnsupportedOption"),
         ("ode45", "odeset('MvPattern', 1)", "option 'MvPattern'", "UnsupportedOption"),
         ("ode45", "odeset('InitialSlope', 0)", "option 'InitialSlope'", "UnsupportedOption"),
         ("ode45", "1", "structure created with odeset", "OptionsNotStructure"),
@@ -114,7 +111,7 @@ def test_unimplemented_ode_options_error_before_integration():
         assert _n(s.workspace.get("kept"))[0, 0] == 0, opt
 
     for solver, opt in (
-        ("ode23", "odeset('Mass', eye(2))"),
+        ("ode23", "odeset('NonNegative', 1)"),
     ):
         code = (
             f"try, sol = {solver}(@(t, y) error('integrated'), [0 1], 1, {opt}); "
@@ -188,12 +185,12 @@ def test_case_alias_and_nonscalar_options_error_before_integration():
                 assert ident == f"OpenMATLAB:{solver}:UnsupportedOption", setup
                 assert f"option '{opt}'" in msg, setup
         for setup in (
-            "o = odeset(); o.mass = 1;",
-            "o = struct('mass', 1); o.Mass = [];",
+            "o = odeset(); o.nonnegative = 1;",
+            "o = struct('nonnegative', 1); o.NonNegative = [];",
         ):
             ident, msg = _rejected(solver, setup)
             assert ident == f"OpenMATLAB:{solver}:UnsupportedOption", setup
-            assert "option 'Mass'" in msg, setup
+            assert "option 'NonNegative'" in msg, setup
         for setup in (
             "o = odeset('Refine', 1); o.refine = 4;",
             "o = struct('refine', 4); o.Refine = 1;",
@@ -299,8 +296,8 @@ def test_odeset_copy_preserves_the_option_entry_chain():
             assert "scalar structure" in msg and "integrated" not in msg
 
     for solver, setup, fragment in (
-        ("ode23", "o = odeset(); o.mass = 1;", "option 'Mass'"),
-        ("ode23", "o = struct('mass', 1); o.Mass = 1;", "option 'Mass'"),
+        ("ode23", "o = odeset(); o.nonnegative = 1;", "option 'NonNegative'"),
+        ("ode23", "o = struct('nonnegative', 1); o.NonNegative = 1;", "option 'NonNegative'"),
         ("ode45", "o = struct('normcontrol', 'on'); o.NormControl = 'ON';", "option 'NormControl'"),
     ):
         ok, ident, msg, kept, saw = _chain(
@@ -333,10 +330,10 @@ def test_odeset_copy_preserves_the_option_entry_chain():
         "q = odeset(z, 'RelTol', 1e-6); rq = odeget(q, 'RelTol'); "
         "[t4, y4] = ode45(@(t, y) -y, [0 1], 1, q); "
         "[t5, y5] = ode45(@(t, y) -y, [0 1], 1, odeset('RelTol', 1e-6)); "
-        "a = odeset('Mass', 1); b = odeset(); "
+        "a = odeset('NonNegative', 1); b = odeset(); "
         "try, [tm, ym] = ode23(@(t, y) error('integrated'), [0 1], 1, odeset(a, b)); "
         "mid = ''; mmsg = ''; catch err, mid = err.identifier; mmsg = err.message; end; "
-        "e = odeset(a, 'Mass', []); [t6, y6] = ode23(@(t, y) -y, [0 1], 1, e); "
+        "e = odeset(a, 'NonNegative', []); [t6, y6] = ode23(@(t, y) -y, [0 1], 1, e); "
         "[u0, v0] = ode23(@(t, y) -y, [0 1], 1); "
         "s1 = odeset('RelTol', 1e-4); s2 = odeset('RelTol', 1e-8); "
         "rr = odeget(odeset(s1, s2), 'RelTol'); "
@@ -359,7 +356,7 @@ def test_odeset_copy_preserves_the_option_entry_chain():
     assert _n(g("rq"))[0, 0] == 1e-6
     assert np.allclose(_n(g("t4")), _n(g("t5"))) and np.allclose(_n(g("y4")), _n(g("y5")))
     assert g("mid").text == "OpenMATLAB:ode23:UnsupportedOption"
-    assert "option 'Mass'" in g("mmsg").text and "integrated" not in g("mmsg").text
+    assert "option 'NonNegative'" in g("mmsg").text and "integrated" not in g("mmsg").text
     assert np.allclose(_n(g("t6")), _n(g("u0"))) and np.allclose(_n(g("y6")), _n(g("v0")))
     assert _n(g("rr"))[0, 0] == 1e-8
     assert _n(g("hp"))[0, 0] == 0.25
@@ -598,15 +595,14 @@ def test_events_five_outputs_without_a_handle_are_empty():
 
 
 def test_illegal_events_and_unsupported_neighbor_do_not_bind_outputs(tmp_path):
-    """Illegal Events errors. Mass beside a legal-looking handle still fails first."""
+    """Illegal Events errors. An unsupported option beside a legal-looking handle still fails first."""
     pre = _event_path(tmp_path)
     cases = (
         ("ode45", "odeset('Events', 1)", "OpenMATLAB:ode45:InvalidEvent", "integrated"),
         ("ode23", "odeset('Events', 'on')", "OpenMATLAB:ode23:InvalidEvent", "integrated"),
         ("ode45", "odeset('Events', @(t, y) y)", "OpenMATLAB:ode45:InvalidEvent", "-y"),
         ("ode23", "odeset('Events', @(t, y) y)", "OpenMATLAB:ode23:InvalidEvent", "-y"),
-        ("ode45", "odeset('Events', @hit_half, 'Mass', 1)", "OpenMATLAB:ode45:UnsupportedOption", "integrated"),
-        ("ode23", "odeset('Mass', eye(2), 'Events', @hit_half)", "OpenMATLAB:ode23:UnsupportedOption", "integrated"),
+        ("ode23", "odeset('NonNegative', 1, 'Events', @hit_half)", "OpenMATLAB:ode23:UnsupportedOption", "integrated"),
         ("ode45", "odeset('Events', @hit_half, 'OutputFcn', @(t, y, flag) 0)",
          "OpenMATLAB:ode45:UnsupportedOption", "integrated"),
         ("ode45", "odeset('Events', @hit_half, 'NonNegative', 1)",

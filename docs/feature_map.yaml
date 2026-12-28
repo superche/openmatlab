@@ -410,9 +410,9 @@ features:
     name: ode45/ode23, odeset, integral2, quad, integral ArrayValued, fminbnd, optimset
     status: done
     depends_on: []
-    spec: docs/design/ISSUE-1088-ode-events.md
-    notes: "MATLAB error control and Refine output; iterated Gauss-Kronrod; Brent fminbnd; M3-E3. ode45/ode23 raise on a nonempty unimplemented option, including a case alias or a nonscalar options struct; odeset copies with the same shape and alias rule, and an explicit name-value still clears; InitialStep is resolved before f(t, y) (#1085). A legal Events handle on ode45/ode23 locates zeros, stops when isterminal is set, filters direction, and returns te/ye/ie plus sol.xe/ye/ie (#1088). deval is not implemented. Mass remains #1089. ode15s is numerics.ode15s."
-    tests: [tests/unit/test_ode_quad_opt.py, tests/bdd/test_ode_quad_opt_bdd.py]
+    spec: docs/design/ISSUE-1089-ode-mass.md
+    notes: "MATLAB error control and Refine output; iterated Gauss-Kronrod; Brent fminbnd; M3-E3. ode45/ode23 raise on a nonempty unimplemented option, including a case alias or a nonscalar options struct; odeset copies with the same shape and alias rule, and an explicit name-value still clears; InitialStep is resolved before f(t, y) (#1085). A legal Events handle on ode45/ode23 locates zeros, stops when isterminal is set, filters direction, and returns te/ye/ie plus sol.xe/ye/ie (#1088). ode45/ode23 apply a nonsingular Mass matrix: constant, M(t) with MStateDependence='none', or M(t, y) with the default or 'weak'; singular Mass and MassSingular / MvPattern / InitialSlope / MStateDependence='strong' error (#1089). deval is not implemented. ode15s is numerics.ode15s."
+    tests: [tests/unit/test_ode_quad_opt.py, tests/bdd/test_ode_quad_opt_bdd.py, tests/unit/test_ode_mass.py, tests/bdd/test_ode_mass_bdd.py]
 
   - id: numerics.ode15s
     layer: numerics
@@ -728,6 +728,15 @@ features:
     notes: "M17 analyst slice (Epic #1032, #1033; review fixes #1039). ismissing reports standard missing values (NaN, NaT, <missing>, <undefined>, char blank ' ', empty char in a cell) for vectors and tables. Empty arrays and 0-row tables keep their size. rmmissing drops missing vector entries or table rows; MinNumMissing and DataVariables are accepted. Its second output is a column along dimension 1 and a row along dimension 2. fillmissing methods are constant, previous, and next, and a char result stays char. A leading previous gap and a trailing next gap stay missing. Each table variable is filled down its rows, including a single-row table. #1058: rmmissing of a blank char row is 1×0 and of a blank char matrix is 0×N; '' stays 0×0. A string of spaces is not missing. Non-goals: every other fill method (nearest, linear, spline, pchip, makima, movmean, movmedian, knn), EndValues, SamplePoints, custom indicators, standardizeMissing, sparse matrices, xlsx."
     tests: [tests/unit/test_missing_values.py, tests/bdd/test_missing_values_bdd.py]
     cases: [tc.missing_values, tc.missing_values_bdd]
+
+  - id: libs.control_lti
+    layer: libs
+    name: continuous-time SISO tf, feedback, and step
+    status: partial
+    depends_on: [numerics.numpy_backend, runtime.evaluator]
+    notes: "M22 Cut 1 (#1091). Continuous-time proper SISO tf object, feedback, and step by exact ZOH matrix-exponential discretisation using the existing expm. option-b control_tb now returns computable values. Non-goals of this slice: lsim, ss, discrete time, MIMO, delays, improper models, bode/nyquist/margin, pidtune, a full control toolbox. signal_tb bode and option-d remain stubs."
+    tests: [tests/unit/test_control_lti.py, tests/bdd/test_control_lti_bdd.py, tests/unit/test_control_step_dispatch.py]
+    cases: [tc.control_lti, tc.control_lti_bdd, tc.control_step_dispatch]
 
   - id: libs.analyst_story
     layer: libs

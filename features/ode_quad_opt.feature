@@ -28,10 +28,10 @@ Feature: ODE solvers, quadrature and optimisation (Epic #627)
     When I evaluate "fd = [tempname '.m']; [pd, nd] = fileparts(fd); fid = fopen(fd, 'w'); fprintf(fid, 'function [v, ist, dir] = %s(t, y)\nv = y(1);\nist = 1;\ndir = -1;\nend\n', nd); fclose(fid); fu = [tempname '.m']; [pu, nu] = fileparts(fu); fid = fopen(fu, 'w'); fprintf(fid, 'function [v, ist, dir] = %s(t, y)\nv = y(1);\nist = 1;\ndir = 1;\nend\n', nu); fclose(fid); addpath(pd); addpath(pu); o = odeset('RelTol', 1e-3, 'AbsTol', 1e-6, 'Events', str2func(nd)); [t, y, te, ye, ie] = ode45(@(tt, yy) [yy(2); -yy(1)], [0 pi], [1; 0], o); u = odeset('RelTol', 1e-3, 'AbsTol', 1e-6, 'Events', str2func(nu)); [t2, y2, te2, ye2, ie2] = ode45(@(tt, yy) [yy(2); -yy(1)], [0 pi], [1; 0], u); r = [double(abs(te - pi/2) <= 1e-3) double(abs(ye(1)) <= 1e-3) double(abs(ye(2) + 1) <= 1e-3) double(ie == 1) double(abs(t(end) - te) <= 1e-3) double(numel(te2) == 0) double(t2(end) > 2)];"
     Then variable "r" equals row [1, 1, 1, 1, 1, 1, 1]
 
-  # CAPABILITY: a legal Events handle does not make Mass succeed, and no outputs are bound.
+  # CAPABILITY: a legal Events handle does not make NonNegative succeed, and no outputs are bound.
   @needs_numpy
-  Scenario: Events does not make Mass a supported option
-    When I evaluate "try, [t, y, te, ye, ie] = ode45(@(t, y) error('integrated'), [0 1], 1, odeset('Events', @(t, y) y, 'Mass', 1)); r = [0 0 0]; catch err, r = [double(strcmp(err.identifier, 'OpenMATLAB:ode45:UnsupportedOption')) double(contains(err.message, 'option ''Mass''')) exist('t', 'var') + exist('te', 'var') + exist('ie', 'var')]; end"
+  Scenario: Events does not make NonNegative a supported option
+    When I evaluate "try, [t, y, te, ye, ie] = ode45(@(t, y) error('integrated'), [0 1], 1, odeset('Events', @(t, y) y, 'NonNegative', 1)); r = [0 0 0]; catch err, r = [double(strcmp(err.identifier, 'OpenMATLAB:ode45:UnsupportedOption')) double(contains(err.message, 'option ''NonNegative''')) exist('t', 'var') + exist('te', 'var') + exist('ie', 'var')]; end"
     Then variable "r" equals row [1, 1, 0]
 
   @needs_numpy

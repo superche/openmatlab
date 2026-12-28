@@ -87,7 +87,7 @@ In this tree, `ode45` and `ode23` are both `_solver` in `src/openmatlab/libs/ode
 
 [C-MAPSS](demos/cmapss/README.md#what-this-demo-is) analyzes the published FD001 tables. [M14 intent](docs/milestones/M14-cmapss-vertical.md#intent) is that story: download, read, preprocess, metrics, and a figure. The demo does not simulate an engine.
 
-[Control examples](demos/plugins/README.md#control-examples-in-this-directory) register `tf` and `step` as functions that return strings. That sample is an architectural stub, not a computational control toolbox.
+[Control examples](demos/plugins/README.md#control-examples-in-this-directory): option-b now builds a continuous-time SISO `tf` object and computes `step` and `feedback`. That sample is a Cut 1 slice, not a full control toolbox. option-d still returns a panel-label string for `step`.
 
 ### Roadmap
 
@@ -163,7 +163,7 @@ Run: commit `5d9513a4974f`, generated 2026-10-23T03:19:42Z, full run: yes, timeo
 
 [C-MAPSS](demos/cmapss/README.md#what-this-demo-is) 分析已发表的 FD001 表。[M14 的 Intent](docs/milestones/M14-cmapss-vertical.md#intent) 是这条故事：下载、读取、预处理、指标和一幅图。该演示不仿真发动机。
 
-[控制示例](demos/plugins/README.md#control-examples-in-this-directory) 把 `tf` 与 `step` 注册为返回字符串的函数。该示例是架构桩，不是可计算的控制工具箱。
+[控制示例](demos/plugins/README.md#control-examples-in-this-directory)：option-b 现在构造连续时间 SISO `tf` 对象，并计算 `step` 与 `feedback`。该示例是第一刀切片，不是完整控制工具箱。option-d 的 `step` 仍返回面板标签字符串。
 
 状态列表里的 **done** 与「书面 close-out」同义：只表示里程碑文件里记录的书面验收。
 

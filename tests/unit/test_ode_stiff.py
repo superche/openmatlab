@@ -146,12 +146,12 @@ def test_ode15s_option_shape_and_off_switches():
     assert float(_n(session.workspace.get("ok")).reshape(-1)[0]) == 1.0
 
 
-def test_ode45_events_still_run_and_mass_still_rejected():
+def test_ode45_events_still_run_and_mass_is_applied():
     session = _ws(
-        "try, [t, y] = ode45(@(t, y) error('integrated'), [0 1], 1, odeset('Mass', 1)); "
-        "id = ''; catch err, id = err.identifier; end; "
+        "[t, y] = ode45(@(t, y) -y, [0 1], 1, odeset('Mass', 1)); "
+        "mass_ok = abs(y(end) - exp(-1)) <= 1e-3; "
         "[te, ye] = ode45(@(t, y) -y, [0 1], 1); "
         "reached = abs(ye(end) - exp(-1)) <= 1e-3;"
     )
-    assert session.workspace.get("id").text == "OpenMATLAB:ode45:UnsupportedOption"
+    assert float(_n(session.workspace.get("mass_ok")).reshape(-1)[0]) == 1.0
     assert float(_n(session.workspace.get("reached")).reshape(-1)[0]) == 1.0
