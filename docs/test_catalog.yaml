@@ -1722,6 +1722,24 @@ test_cases:
     status: active
     env: unit
 
+  - id: tc.ode_stiff
+    kind: unit
+    title: ode15s NDF stiff solver, S1-S5 gates (References #1090)
+    features: [numerics.ode15s]
+    use_cases: [uc.matrix_first_repl]
+    impl: tests/unit/test_ode_stiff.py
+    status: active
+    env: unit
+
+  - id: tc.ode_stiff_bdd
+    kind: bdd
+    title: ode15s Gherkin scenarios for the default stiff example, tspan, and unsupported options (References #1090)
+    features: [numerics.ode15s]
+    use_cases: [uc.matrix_first_repl]
+    impl: tests/bdd/test_ode_stiff_bdd.py
+    status: active
+    env: unit
+
   - id: tc.stats_m3
     kind: unit
     title: quantile/prctile, moving-window statistics, histc (Epic #628)

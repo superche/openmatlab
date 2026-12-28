@@ -339,15 +339,34 @@ def _applied_option(name, opts, opt, default):
     return value
 
 
-def _reject_unimplemented_options(name, opts):
+def _unsupported_check_order(supported):
+    """Mass first, then the remaining fields in ``ODE_FIELDS`` order.
+
+    ``supported`` is the solver's own applied set. ``Events`` stays out of the
+    ode45/ode23 reject list because those solvers locate a legal handle.
+    """
+    blocked = [f for f in ODE_FIELDS if f not in supported and f != "Mass"]
+    if "Mass" not in supported:
+        return ("Mass",) + tuple(blocked)
+    return tuple(blocked)
+
+
+def _reject_unimplemented_options(name, opts, supported=None):
     """Refuse a requested option this solver does not apply, before any f(t, y) call.
 
     Every case spelling is inspected. An empty canonical field does not hide
     ``events`` or ``mass``. Only ``_OFF_DEFAULT_OPTIONS`` may be the text off.
+    ``supported`` is the calling solver's own set. The default keeps the
+    ode45/ode23 list, including ``Events``, so a later change to that list
+    cannot widen another solver.
     """
     if opts is None:
         return
-    for opt in _OPTION_CHECK_ORDER:
+    if supported is None:
+        order = _OPTION_CHECK_ORDER
+    else:
+        order = _unsupported_check_order(supported)
+    for opt in order:
         for v in _matching_fields(opts, opt):
             if _value_unset(v):
                 continue
@@ -506,7 +525,7 @@ def _solver(name, tab):
             raise _err("Not enough input arguments.", "MATLAB:minrhs")
         fh = args[0]
         opts = _scalar_option_struct(name, args[3] if len(args) > 3 else None)
-        _reject_unimplemented_options(name, opts)
+        _reject_unimplemented_options(name, opts, supported=_APPLIED_OPTIONS | {"Events"})
         events_fh = _events_handle(name, opts)
         tspan = _arr(args[1]).reshape(-1)
         y0 = _arr(args[2]).reshape(-1)
@@ -763,8 +782,11 @@ def _fminbnd(args, *, nargout=1):
 
 
 def register(builtins: Dict[str, Callable]) -> None:
+    from openmatlab.libs.ode_stiff import ode15s
+
     builtins["ode45"] = _solver("ode45", _DP)
     builtins["ode23"] = _solver("ode23", _BS)
+    builtins["ode15s"] = ode15s
     builtins["odeset"] = _setter("odeset", ODE_FIELDS)
     builtins["odeget"] = _getter("odeget")
     builtins["optimset"] = _setter("optimset", OPT_FIELDS)
