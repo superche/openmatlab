@@ -3053,6 +3053,15 @@ test_cases:
     status: active
     env: unit
 
+  - id: tc.closed_loop_demo
+    kind: bdd
+    title: computed mass-spring-damper response and export (M23, #1092)
+    features: [libs.closed_loop_demo]
+    use_cases: [uc.matrix_first_repl]
+    impl: tests/bdd/test_closed_loop_demo_bdd.py
+    status: active
+    env: unit
+
   - id: tc.control_lti
     kind: unit
     title: continuous-time SISO tf, feedback, and ZOH step (M22 Cut 1, #1091)

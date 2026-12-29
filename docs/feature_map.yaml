@@ -729,6 +729,15 @@ features:
     tests: [tests/unit/test_missing_values.py, tests/bdd/test_missing_values_bdd.py]
     cases: [tc.missing_values, tc.missing_values_bdd]
 
+  - id: libs.closed_loop_demo
+    layer: libs
+    name: computed mass-spring-damper closed-loop demonstration
+    status: partial
+    depends_on: [libs.control_lti]
+    notes: "M23 (#1092). Two known masses, same DC gain, real tf/feedback/step; independent time-grid and analytic transient checks. Reproducible CSV/PNG; milestone acceptance pending. No dataset replay or Simulink."
+    tests: [tests/bdd/test_closed_loop_demo_bdd.py]
+    cases: [tc.closed_loop_demo]
+
   - id: libs.control_lti
     layer: libs
     name: continuous-time SISO tf, feedback, and step

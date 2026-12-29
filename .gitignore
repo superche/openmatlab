@@ -115,3 +115,6 @@ demos/bbbc038/out/
 # out/README.md stays tracked and is the convention; generated CSV does not.
 demos/analyst/out/*
 !demos/analyst/out/README.md
+
+# M23 generated closed-loop simulation outputs
+demos/closed-loop/out/
