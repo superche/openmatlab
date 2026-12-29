@@ -68,47 +68,48 @@ App Store distribution and an enterprise account are unnecessary.
 [Apple Developer ID](https://developer.apple.com/developer-id/) ·
 [GitHub certificate handling](https://docs.github.com/en/actions/how-tos/deploy/deploy-to-third-party-platforms/sign-xcode-applications)
 
-## Windows without an existing certificate
+## M24 release candidates (not a published release)
 
-Apply to [SignPath Foundation](https://signpath.org/) for open-source signing.
-It requires project approval and service configuration; no approval has yet been
-obtained for OpenMATLAB. Foundation signing uses the Foundation as certificate
-publisher and requires an already available application build, project reputation,
-a published signing policy/roles, and manual approval for each release. Prepare
-these in #1081 after the unsigned build is accepted; do not claim sponsorship before
-approval. See [eligibility and policy](https://signpath.org/terms). Do not buy a USB-token certificate for a hosted runner.
+The [M24 decision](https://github.com/superche/openmatlab/milestone/25) accepts a
+clearly **unsigned Windows x64 installer** as an interim distribution. The
+SignPath application was declined; do not suppress SmartScreen or other system
+security warnings. Signed and notarized macOS arm64 is a separate track. Its
+signing identity type and end-to-end notarization are not yet verified. The
+maintainer configured Apple material names in the `release` environment; this is
+not proof that the material is valid, and no secret value is needed for preflight.
 
-After approval, connect this GitHub repository using SignPath's trusted build
-integration, restrict production signing to protected tags, and configure:
+Check a downloaded candidate in a separate directory containing only the
+installer and its `.sha256` file. Use the expected version from the source/release
+record, not a version inferred from the filename:
 
-- Secret `SIGNPATH_API_TOKEN` in `release`.
-- Variables `SIGNPATH_ORGANIZATION_ID`, `SIGNPATH_PROJECT_SLUG`,
-  `SIGNPATH_SIGNING_POLICY_SLUG` (production public-trust policy with timestamps).
-- Artifact configuration `windows-app`: uploaded directory archive, preserve
-  contents/layout and Authenticode-sign `OpenMATLAB.exe` and `openmatlab-cli.exe`.
-- Artifact configuration `windows-installer`: uploaded archive containing the
-  single `OpenMATLAB-*-windows-x64-setup.exe`, Authenticode-sign that installer.
+```sh
+python packaging/verify_desktop_artifact.py PATH_TO_WINDOWS_ARTIFACT --version 0.0.2 --platform windows-x64
+python packaging/verify_desktop_artifact.py PATH_TO_MACOS_ARTIFACT --version 0.0.2 --platform macos-arm64
+```
 
-The workflow signs the application before embedding it in the installer, then
-signs the installer. Both stages require valid signatures and timestamp
-certificates. Keep vendor runtime files intact. SignPath policy approvals may
-need operator action during a release. Test the complete flow before claiming
-Windows release signing works.
+The verifier checks the exact version, track label, file pair and bytes; it does
+not establish signature validity, notarization, OS security warnings, installation,
+or that the tagged quality gates passed. An unsigned development macOS DMG is
+intentionally rejected on the macOS release track. Check native build/smoke logs
+and perform the clean-machine test independently. Be explicit about which track
+is available and which is still pending.
 
-[SignPath GitHub integration](https://docs.signpath.io/trusted-build-systems/github).
-If enrollment is declined, select an eligible commercial cloud/HSM provider in
-#1081; do not silently substitute self-signing.
+## Release policy and current blocker
 
-## Release
+Both tracks must retain the unit/BDD gate and full corpus regression gate at the
+exact tagged main revision. The accepted policy allows a successfully verified
+platform to release independently of the other platform. Never overwrite prior
+release assets; each published installer must include its checksum and build
+provenance. No public version tag while the nightly regression gate is failing.
 
-Update `pyproject.toml` and `src/openmatlab/__init__.py` versions through a PR.
-After required tests, native builds and signing setup are accepted, create a
-protected `v<version>` tag on main. Desktop distributions tests the tagged source,
-runs the full corpus regression gate, builds/signs both platforms and publishes
-one Release with both installers and checksums. Existing nightly regressions
-must be diagnosed; do not edit baselines to obtain a release. A failure leaves
-workflow evidence/artifacts but publishes no Release. Existing Release assets
-are not overwritten. No version tag is created by this change.
+**Current state:** `desktop.yml` still reflects the original dual-signed policy:
+its tagged Windows build requires SignPath and `publish` requires both matrix
+builds and downloads only signed artifacts. Its existing workflow test explicitly
+asserts that original joint publication rule. The workflow and existing test are
+unchanged in this preflight cut; the mismatch is tracked by #1081 and must be
+resolved before using the interim unsigned Windows path. Do not tag or publish
+from the current state. Future Windows public-trust signing can be revisited when
+a signing provider is approved; do not silently substitute self-signing.
 
 Developer-oriented CLI commands (`test`, `defects`, subprocess corpus `run`) are
 not part of standalone acceptance; they rely on a development checkout/tools.
