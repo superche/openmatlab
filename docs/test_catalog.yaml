@@ -2261,6 +2261,15 @@ test_cases:
     status: active
     env: unit
 
+  - id: tc.corpus_acid_status
+    kind: bdd
+    title: ACID declared skip stays a non-pass in T1/T2 and regression gate (#1112)
+    features: [qa.corpus_report, qa.corpus_tier2]
+    use_cases: [uc.matrix_first_repl]
+    impl: tests/bdd/test_corpus_acid_status_bdd.py
+    status: active
+    env: unit
+
   - id: tc.corpus_entry_timeout
     kind: unit
     title: "Per-entry corpus timeout floor for matlab2tikz/ACID/005_markerSizes2 (#1059)"

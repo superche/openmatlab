@@ -63,6 +63,24 @@ def _attach_observation(out: dict) -> None:
     )
 
 
+def _acid_skipped(workspace) -> bool:
+    """Read ACID's documented status struct, not its printed messages."""
+    from openmatlab.runtime.evaluator import EvalError
+    from openmatlab.runtime.struct_value import StructValue
+    from openmatlab.runtime.value import Array
+
+    error_id = "OpenMATLAB:corpus:InvalidACIDStatus"
+    status = workspace.base.get("status")
+    if not isinstance(status, StructValue) or not status.is_scalar():
+        raise EvalError("ACID driver did not return a scalar status struct", error_id)
+    if not status.has("skip"):
+        return False
+    skip = status.get("skip")
+    if not isinstance(skip, Array) or not skip.is_scalar() or skip.matlab_class() != "logical":
+        raise EvalError("ACID status.skip must be a scalar logical", error_id)
+    return bool(skip.backend_buffer().item())
+
+
 def main(argv) -> int:
     path, mode = argv[0], (argv[1] if len(argv) > 1 else "run")
     folder = argv[2] if len(argv) > 2 else os.path.dirname(os.path.abspath(path))
@@ -88,6 +106,9 @@ def main(argv) -> int:
                 (parse_classdef if is_classdef_source(text) else parse)(text)  # classdef files are MATLAB too (#798)
             else:
                 r.run_line(f"run('{p}');")
+                if mode == "acid-scene" and _acid_skipped(r.workspace):
+                    out.update(status="skip", kind="upstream-skip",
+                               message="ACID returned status.skip=true")
         except (LexerError, ParseError) as exc:
             out.update(status="error", kind="parse", message=str(exc))
         except EvalError as exc:
@@ -96,7 +117,11 @@ def main(argv) -> int:
             out.update(status="error", kind="eval", message=f"Maximum recursion limit reached ({exc})",
                        error_id="MATLAB:recursionLimit")
     except SystemExit as exc:  # exit/quit inside a script
-        out.update(status="pass" if not exc.code else "error", kind="exit", message=f"exit({exc.code})")
+        if mode == "acid-scene" and not exc.code:
+            out.update(status="error", kind="eval", error_id="OpenMATLAB:corpus:InvalidACIDStatus",
+                       message="ACID exited before returning its status")
+        else:
+            out.update(status="pass" if not exc.code else "error", kind="exit", message=f"exit({exc.code})")
     except BaseException as exc:  # internal crash: report, never a traceback on the user's terminal
         out.update(status="crash", kind="internal", message=f"{type(exc).__name__}: {exc}")
     try:

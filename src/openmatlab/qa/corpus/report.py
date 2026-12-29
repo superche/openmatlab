@@ -7,8 +7,8 @@ reads the threshold locked in ``docs/milestones/M12-corpus-gate.md``.
 
 Tiers: T0 parses; T1 runs; T2 self-checks; T3 matches a golden.
 ``excluded`` drops ``corpus-noise`` on every tier, and ``toolbox`` / ``io-env`` on T1-T3.
-``tier_outcome`` then counts only ``pass``, ``error``, ``timeout``, and ``crash``;
-a success is the value ``pass``.
+``tier_outcome`` counts ``pass``, ``error``, ``timeout``, ``crash`` and explicit upstream
+``skip``; a success is only ``pass``.
 """
 
 from __future__ import annotations
@@ -23,7 +23,7 @@ from openmatlab.qa.paths import repo_root
 
 TIERS = ("T0", "T1", "T2", "T3")
 TIER_CRITERION = {"T0": "C05", "T1": "C06", "T2": "C07", "T3": "C08"}
-RAN = ("pass", "error", "timeout", "crash")
+RAN = ("pass", "error", "timeout", "crash", "skip")
 
 
 def _id(r: dict) -> str:
@@ -168,8 +168,11 @@ def _provenance_lines(meta: dict) -> List[str]:
     return lines
 
 
-def _counting_lines() -> List[str]:
+def _counting_lines(has_skip: bool = False) -> List[str]:
     """Describe ``excluded`` and ``tier_outcome`` as they are implemented."""
+    outcomes = "`pass`, `error`, `timeout`, `crash`, or `skip`" if has_skip else "`pass`, `error`, `timeout`, or `crash`"
+    nonpass = ("An upstream `skip` also stays in the denominator; the scene did not run. "
+               if has_skip else "")
     return [
         "A tier rate is the pair `rate_of` returns: successes over counted records. "
         "It is not the category tally further down, and it is not a compatibility rate for arbitrary MATLAB projects.",
@@ -179,8 +182,9 @@ def _counting_lines() -> List[str]:
         "T0 does not drop `toolbox` or `io-env`.",
         "",
         "After that drop, `tier_outcome` counts a record only when its tier field (`t0`, `t1`, `t2`, or `t3`) "
-        "is `pass`, `error`, `timeout`, or `crash`. The numerator counts only `pass`. "
+        f"is {outcomes}. The numerator counts only `pass`. "
         "`error`, `timeout`, and `crash` stay in the denominator. "
+        f"{nonpass}"
         "Any other tier-field text, and a missing tier field, is outside the denominator.",
         "",
     ]
@@ -197,7 +201,7 @@ def render(records: List[dict], previous: Optional[List[dict]] = None, meta: Opt
     if meta:
         out += _provenance_lines(meta)
     out += ["## Pass rate by tier", ""]
-    out += _counting_lines()
+    out += _counting_lines(any(r.get("status") == "skip" for r in records))
     out += ["| Tier | Pass rate |", "|---|---|"]
     for t in TIERS:
         out.append(f"| {t} | {_pct(*rate_of(records, t))} |")
