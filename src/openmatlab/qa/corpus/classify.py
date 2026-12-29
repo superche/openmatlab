@@ -5,6 +5,7 @@
 ==================== ===============================================================
 ``internal-crash``   Python exception or traceback inside OpenMATLAB (always p0)
 ``timeout``          wall-clock budget exceeded
+``upstream-skip``    ACID returned a structured skip; not a pass or an exclusion
 ``corpus-noise``     the sample is not a runnable MATLAB program (Octave/Scilab dialect,
                      prose or output left in the code, fragment relying on undefined
                      context, helper defined elsewhere); excluded from pass rates
@@ -25,7 +26,7 @@ import re
 from typing import Iterable, Optional, Tuple
 
 CATEGORIES = ("internal-crash", "timeout", "corpus-noise", "toolbox", "io-env", "graphics",
-              "missing-builtin", "parse-error", "semantics-diff")
+              "missing-builtin", "parse-error", "semantics-diff", "upstream-skip")
 EXCLUDED_ALWAYS = ("corpus-noise",)
 EXCLUDED_T1 = ("corpus-noise", "toolbox", "io-env")
 
@@ -180,6 +181,8 @@ def classify_features(result: dict, f: dict) -> Tuple[str, str]:
         return "pass", ""
     if status == "crash" or kind == "internal" or "Traceback (most recent call last)" in (result.get("stderr") or ""):
         return "internal-crash", (msg.split(":", 1)[0] or "crash").strip()[:60]
+    if status == "skip":
+        return "upstream-skip", "acid-status-skip"
     if status == "timeout":
         return ("io-env", "interactive") if f["interactive"] else ("timeout", "")
     if kind == "output-limit":

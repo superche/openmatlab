@@ -109,7 +109,8 @@ class _Job:
                            message=notes[-1][:MSG_CAP])
                 return rec
             if role in ("script", "driver"):
-                r = run_one(target, timeout=timeout, name=e.id, input_lines=inputs).to_json()
+                mode = "acid-scene" if e.kind == "acid-scene" else "run"
+                r = run_one(target, timeout=timeout, name=e.id, input_lines=inputs, mode=mode).to_json()
                 rec["t1"] = r["status"]
                 rec["t0"] = "error" if r["kind"] == "parse" and role == "script" else ("pass" if role == "script"
                                                                                        else self._parse(src, timeout))

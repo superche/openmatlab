@@ -902,8 +902,8 @@ features:
     name: Corpus REPORT dashboard, regression gate, deduplicated corpus issue filing
     status: done
     depends_on: [qa.corpus_classifier]
-    notes: "M12 C10, Epic #764; thresholds locked; .github/workflows/corpus.yml (PR sample, nightly full). Default per-entry timeout 20s; matlab2tikz/ACID/005_markerSizes2 floor 60s at that default only (#1059), not a sample exclusion."
-    tests: [tests/unit/test_corpus_report_triage.py, tests/unit/test_corpus_entry_timeout.py, tests/bdd/test_corpus_report_bdd.py]
+    notes: "M12 C10, Epic #764; #1112 reports upstream ACID status.skip as a counted non-pass; neither tier rates nor regression gate credit a skipped scene. Historical baseline unchanged. Thresholds locked; .github/workflows/corpus.yml (PR sample, nightly full). Default per-entry timeout 20s; matlab2tikz/ACID/005_markerSizes2 floor 60s at that default only (#1059), not a sample exclusion."
+    tests: [tests/unit/test_corpus_report_triage.py, tests/unit/test_corpus_entry_timeout.py, tests/bdd/test_corpus_report_bdd.py, tests/bdd/test_corpus_acid_status_bdd.py]
 
   - id: qa.corpus_no_crash
     layer: qa
@@ -919,7 +919,7 @@ features:
     status: done
     depends_on: [qa.corpus_report]
     notes: "M12 C07 met (Epic #765): GNU Octave %!assert/%!test blocks run at run time (pass/fail, hashes and counts only; no Octave source or expected values committed), chebfun and matlab2tikz own checks; corpus/dialect.json excludes blocks where documented MATLAB differs from Octave (outside the rate, never a pass); full run T2 82.7 %. octave/strings/blanks#1 still runs: its expected empty char is spelled 1×0, matching documented MATLAB blanks(0), instead of '' (0×0)."
-    tests: [tests/unit/test_corpus_selfcheck.py]
+    tests: [tests/unit/test_corpus_selfcheck.py, tests/bdd/test_corpus_acid_status_bdd.py]
   - id: qa.corpus_tier3
     layer: qa
     name: Corpus T3 golden oracle (MATLAB transcripts + Octave-runtime with doc links)
