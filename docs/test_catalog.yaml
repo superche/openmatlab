@@ -250,6 +250,14 @@ test_cases:
     status: active
     env: unit
 
+  - id: tc.desktop_artifact_admission
+    kind: unit
+    title: M24 per-artifact version, explicit development/release label and checksum, negative controls
+    features: [host.desktop_distribution]
+    impl: tests/unit/test_desktop_artifact_admission.py
+    status: active
+    env: unit
+
   - id: tc.arch_session_composition
     kind: unit
     title: Session wires workspace, path, display, plots
