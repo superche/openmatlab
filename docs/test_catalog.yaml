@@ -252,7 +252,7 @@ test_cases:
 
   - id: tc.desktop_artifact_admission
     kind: unit
-    title: M24 independent candidate version, track label and checksum, negative controls
+    title: M24 per-artifact version, explicit development/release label and checksum, negative controls
     features: [host.desktop_distribution]
     impl: tests/unit/test_desktop_artifact_admission.py
     status: active

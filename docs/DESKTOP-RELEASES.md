@@ -68,48 +68,43 @@ App Store distribution and an enterprise account are unnecessary.
 [Apple Developer ID](https://developer.apple.com/developer-id/) ·
 [GitHub certificate handling](https://docs.github.com/en/actions/how-tos/deploy/deploy-to-third-party-platforms/sign-xcode-applications)
 
-## M24 release candidates (not a published release)
+## M24 artifact preflight (not release acceptance)
 
-The [M24 decision](https://github.com/superche/openmatlab/milestone/25) accepts a
-clearly **unsigned Windows x64 installer** as an interim distribution. The
-SignPath application was declined; do not suppress SmartScreen or other system
-security warnings. Signed and notarized macOS arm64 is a separate track. Its
-signing identity type and end-to-end notarization are not yet verified. The
-maintainer configured Apple material names in the `release` environment; this is
-not proof that the material is valid, and no secret value is needed for preflight.
+The maintainer confirmed on 2026-12-30 that the original joint-publication
+acceptance remains in force. Unsigned Windows and macOS development installers
+are useful for testing, not substitutes for the tagged signed release
+artifacts. SignPath enrollment was declined; do not suppress SmartScreen or
+other system security warnings. Apple signing identity and end-to-end notarization
+remain unverified; environment variable/secret names alone do not establish
+valid signing material.
 
-Check a downloaded candidate in a separate directory containing only the
-installer and its `.sha256` file. Use the expected version from the source/release
-record, not a version inferred from the filename:
+Check a downloaded artifact in a separate directory containing only the
+installer and its `.sha256` file. Supply the expected version and kind from
+the source/build record, not inferred from the filename:
 
 ```sh
-python packaging/verify_desktop_artifact.py PATH_TO_WINDOWS_ARTIFACT --version 0.0.2 --platform windows-x64
-python packaging/verify_desktop_artifact.py PATH_TO_MACOS_ARTIFACT --version 0.0.2 --platform macos-arm64
+python packaging/verify_desktop_artifact.py PATH_TO_WINDOWS_ARTIFACT --version 0.0.2 --platform windows-x64 --kind development
+python packaging/verify_desktop_artifact.py PATH_TO_MACOS_ARTIFACT --version 0.0.2 --platform macos-arm64 --kind release
 ```
 
-The verifier checks the exact version, track label, file pair and bytes; it does
-not establish signature validity, notarization, OS security warnings, installation,
-or that the tagged quality gates passed. An unsigned development macOS DMG is
-intentionally rejected on the macOS release track. Check native build/smoke logs
-and perform the clean-machine test independently. Be explicit about which track
-is available and which is still pending.
+Use `--kind development` for either unsigned artifact and `--kind release`
+for either release-labeled artifact. The verifier checks the version, expected
+label, file pair and bytes; it does not establish signatures, notarization,
+native installation, exact-tag gates, or permission to publish. Both
+unsigned labels are rejected when verifying release artifacts. Verify native
+build/smoke logs and perform downloaded-app tests on clean machines.
 
-## Release policy and current blocker
+## Joint release policy and current blockers
 
-Both tracks must retain the unit/BDD gate and full corpus regression gate at the
-exact tagged main revision. The accepted policy allows a successfully verified
-platform to release independently of the other platform. Never overwrite prior
-release assets; each published installer must include its checksum and build
-provenance. No public version tag while the nightly regression gate is failing.
-
-**Current state:** `desktop.yml` still reflects the original dual-signed policy:
-its tagged Windows build requires SignPath and `publish` requires both matrix
-builds and downloads only signed artifacts. Its existing workflow test explicitly
-asserts that original joint publication rule. The workflow and existing test are
-unchanged in this preflight cut; the mismatch is tracked by #1081 and must be
-resolved before using the interim unsigned Windows path. Do not tag or publish
-from the current state. Future Windows public-trust signing can be revisited when
-a signing provider is approved; do not silently substitute self-signing.
+The existing `desktop.yml` and its release-policy test remain unchanged.
+A version tag must match both version declarations and identify a main
+ancestor. Publication requires the unit/BDD and full corpus gates at the
+tagged SHA, both native builds, both verified signing paths, and both
+installers with checksums in one Release. Do not publish either platform
+independently or overwrite existing assets. No public tag while nightly
+regressions remain; #1081 tracks the pending signing and clean-machine
+acceptance. Do not tag or publish from the current state or silently
+substitute self-signing.
 
 Developer-oriented CLI commands (`test`, `defects`, subprocess corpus `run`) are
 not part of standalone acceptance; they rely on a development checkout/tools.

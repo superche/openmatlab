@@ -32,7 +32,7 @@ features:
     spec: docs/design/ISSUE-1081-desktop-distributions.md
     tests: [tests/unit/test_desktop_packaging.py, tests/unit/test_desktop_artifact_admission.py]
     cases: [tc.desktop_distribution, tc.desktop_artifact_admission]
-    notes: "#1081: native frozen smoke and CI builds; M24 per-track version/label/hash preflight only. Tagged workflow still follows old joint signing policy; signing/notarization and clean-machine acceptance pending."
+    notes: "#1081: native frozen smoke and CI builds; M24 per-artifact version/label/hash preflight only. Joint release and signing gates unchanged; signing/notarization and clean-machine acceptance pending."
 
   # --- host ---
   - id: host.cli.status

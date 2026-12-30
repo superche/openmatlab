@@ -1,4 +1,4 @@
-"""Check one M24 candidate's version, label and checksum (not OS signing)."""
+"""Check one desktop artifact's version, label and checksum (not OS signing)."""
 from __future__ import annotations
 
 import argparse
@@ -8,24 +8,27 @@ import re
 import sys
 
 
-# M24's two independent distribution tracks. A development macOS DMG with an
-# unsigned label is not a candidate for public distribution on the macOS track.
+# Exact labels emitted by desktop.yml and checksums.py.
 SUFFIX = {
-    "windows-x64": "windows-x64-setup-unsigned.exe",
+    "windows-x64": "windows-x64-setup.exe",
     "macos-arm64": "macos-arm64.dmg",
 }
 
 
-def verify(directory: Path, version: str, platform: str) -> tuple[Path, Path]:
+def verify(directory: Path, version: str, platform: str, kind: str) -> tuple[Path, Path]:
     """Return exactly the installer and checksum, or reject the artifact.
 
     The expected version is supplied by the caller (not inferred from an
     untrusted filename). Native installation, signing and release gates are
-    separate acceptance requirements.
+    separate acceptance requirements; checking one artifact cannot approve a release.
     """
     if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(?:[A-Za-z0-9.+-]*)", version):
         raise ValueError("invalid expected version")
-    name = f"OpenMATLAB-{version}-{SUFFIX[platform]}"
+    if kind not in {"development", "release"}:
+        raise ValueError("invalid expected artifact kind")
+    suffix = Path(SUFFIX[platform])
+    label = "-unsigned" if kind == "development" else ""
+    name = f"OpenMATLAB-{version}-{suffix.stem}{label}{suffix.suffix}"
     binary, checksum = directory / name, directory / (name + ".sha256")
     if {p.name for p in directory.iterdir()} != {binary.name, checksum.name}:
         raise ValueError(f"expected exactly {binary.name} and {checksum.name}")
@@ -49,9 +52,10 @@ def main(argv=None) -> int:
     parser.add_argument("directory", type=Path)
     parser.add_argument("--version", required=True)
     parser.add_argument("--platform", choices=SUFFIX, required=True)
+    parser.add_argument("--kind", choices=("development", "release"), required=True)
     args = parser.parse_args(argv)
     try:
-        binary, _ = verify(args.directory, args.version, args.platform)
+        binary, _ = verify(args.directory, args.version, args.platform, args.kind)
     except (OSError, ValueError) as exc:
         print(f"artifact rejected: {exc}", file=sys.stderr)
         return 1

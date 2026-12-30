@@ -1,4 +1,4 @@
-"""Independent artifact checks for M24 (#1081); no release or signing action."""
+"""Per-artifact checks for the joint release gate (#1081); no release or signing action."""
 import hashlib
 from pathlib import Path
 import subprocess
@@ -10,6 +10,8 @@ pytestmark = pytest.mark.unit
 SCRIPT = Path(__file__).resolve().parents[2] / "packaging/verify_desktop_artifact.py"
 WINDOWS = "OpenMATLAB-0.0.2-windows-x64-setup-unsigned.exe"
 MACOS = "OpenMATLAB-0.0.2-macos-arm64.dmg"
+WINDOWS_RELEASE = "OpenMATLAB-0.0.2-windows-x64-setup.exe"
+MACOS_DEVELOPMENT = "OpenMATLAB-0.0.2-macos-arm64-unsigned.dmg"
 
 
 def pair(directory, name, newline="\n"):
@@ -20,30 +22,36 @@ def pair(directory, name, newline="\n"):
     )
 
 
-def invoke(directory, platform, version="0.0.2"):
+def invoke(directory, platform, version="0.0.2", kind="development"):
     return subprocess.run([sys.executable, str(SCRIPT), str(directory),
-                           "--version", version, "--platform", platform],
+                           "--version", version, "--platform", platform, "--kind", kind],
                           capture_output=True, text=True)
 
 
-@pytest.mark.parametrize("platform,name,newline", [
-    ("windows-x64", WINDOWS, "\r\n"), ("macos-arm64", MACOS, "\n"),
+@pytest.mark.parametrize("platform,name,kind,newline", [
+    ("windows-x64", WINDOWS, "development", "\r\n"),
+    ("macos-arm64", MACOS, "release", "\n"),
+    ("windows-x64", WINDOWS_RELEASE, "release", "\r\n"),
+    ("macos-arm64", MACOS_DEVELOPMENT, "development", "\n"),
 ])
-def test_each_track_has_independent_artifact_identity(tmp_path, platform, name, newline):
+def test_each_artifact_matches_explicit_platform_and_kind(tmp_path, platform, name, kind, newline):
     pair(tmp_path, name, newline)
-    result = invoke(tmp_path, platform)
+    result = invoke(tmp_path, platform, kind=kind)
     assert result.returncode == 0, result.stderr
     assert name in result.stdout
 
 
-@pytest.mark.parametrize("name,platform", [
-    ("OpenMATLAB-0.0.2-windows-x64-setup.exe", "windows-x64"),
-    ("OpenMATLAB-0.0.2-macos-arm64-unsigned.dmg", "macos-arm64"),
-    ("OpenMATLAB-0.0.1-windows-x64-setup-unsigned.exe", "windows-x64"),
+@pytest.mark.parametrize("name,platform,kind", [
+    (WINDOWS_RELEASE, "windows-x64", "development"),
+    (MACOS_DEVELOPMENT, "macos-arm64", "release"),
+    (WINDOWS, "windows-x64", "release"),
+    (MACOS, "macos-arm64", "development"),
+    (WINDOWS_RELEASE, "macos-arm64", "release"),
+    ("OpenMATLAB-0.0.1-windows-x64-setup-unsigned.exe", "windows-x64", "development"),
 ])
-def test_wrong_track_label_or_version_is_rejected(tmp_path, name, platform):
+def test_wrong_artifact_label_or_version_is_rejected(tmp_path, name, platform, kind):
     pair(tmp_path, name)
-    result = invoke(tmp_path, platform)
+    result = invoke(tmp_path, platform, kind=kind)
     assert result.returncode == 1
     assert "expected exactly" in result.stderr
 
