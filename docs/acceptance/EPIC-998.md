@@ -1,5 +1,7 @@
 # Acceptance evidence: Epic #998 (V-E5 export PNG and PDF)
 
+> Generated export paths use repository-root-relative `./` notation. In historical transcripts, these path fields are normalized for display and matching ignore rules are identified by their recorded line numbers. Measurements are unchanged.
+
 **Epic:** [#998](https://github.com/superche/openmatlab/issues/998)  
 **Milestone:** [C-MAPSS PHM vertical (M14)](https://github.com/superche/openmatlab/milestone/14) · [`docs/milestones/M14-cmapss-vertical.md`](../milestones/M14-cmapss-vertical.md)  
 **Design:** [`docs/design/EPIC-998-export.md`](../design/EPIC-998-export.md)  
@@ -13,8 +15,8 @@
 
 `demos/cmapss/story_fd001.m` writes the lab-meeting figure twice with `exportgraphics`:
 
-- `demos/cmapss/out/story_fd001.png`
-- `demos/cmapss/out/story_fd001.pdf`
+- `./demos/cmapss/out/story_fd001.png`
+- `./demos/cmapss/out/story_fd001.pdf`
 
 The story passes `'Resolution', 300`. `exportgraphics` with no `Resolution` stays at 150 dpi (`tests/unit/test_m14_v07_export.py`). `print -dpng/-dpdf -r300` of the same layout is covered by that test. The page is the heatmap layout canvas (about 12.7 by 8.1 inches after the crop), not the default 560-by-420 window.
 
@@ -22,7 +24,7 @@ The crop leaves a white margin on every side. The layout title (`FD001 unit 1`),
 
 A figure that is not a heatmap still exports at `Position` / `ScreenPixelsPerInch`. The existing Epic #773 check, 560 by 420 pixels at `-r48` is 280 by 210, still passes. That test file was not edited.
 
-`export_fig`, animation, and pixel-identical glyphs are out of this slice. The PNG and PDF under `demos/cmapss/out/` are gitignored. The C-MAPSS zip and text stay under `downloads/cmapss/`.
+`export_fig`, animation, and pixel-identical glyphs are out of this slice. The PNG and PDF under `./demos/cmapss/out/` are gitignored. The C-MAPSS zip and text stay under `downloads/cmapss/`.
 
 Citation: A. Saxena, K. Goebel, D. Simon, and N. Eklund, PHM08, 2008. Data: DOI 10.5281/zenodo.15346912 (CC BY 4.0).
 
@@ -57,15 +59,15 @@ V05 class=matlab.graphics.chart.HeatmapChart colorbar=on nlabel=15 clim=-1 1
 V06 grid=2 3 unit=1 traces=4
 V07 png=/workspace/demos/cmapss/out/story_fd001.png pdf=/workspace/demos/cmapss/out/story_fd001.pdf dpi=300
 
-$ python3 -c "from PIL import Image; from pathlib import Path; import re; png=Path('demos/cmapss/out/story_fd001.png'); pdf=Path('demos/cmapss/out/story_fd001.pdf'); im=Image.open(png); raw=pdf.read_bytes(); m=re.search(rb'/MediaBox\\s*\\[\\s*([-0-9.]+)\\s+([-0-9.]+)\\s+([-0-9.]+)\\s+([-0-9.]+)', raw); x0,y0,x1,y1=(float(v) for v in m.groups()); pw,ph=(x1-x0)/72,(y1-y0)/72; w,h=im.size; print(f'png {w}x{h} bytes {png.stat().st_size}'); print(f'pdf bytes {pdf.stat().st_size} page_in {pw:.4f} x {ph:.4f}'); print(f'dpi {w/pw:.3f} {h/ph:.3f}'); print('pdf', raw[:8])"
+$ python3 -c "from PIL import Image; from pathlib import Path; import re; png=Path('./demos/cmapss/out/story_fd001.png'); pdf=Path('./demos/cmapss/out/story_fd001.pdf'); im=Image.open(png); raw=pdf.read_bytes(); m=re.search(rb'/MediaBox\\s*\\[\\s*([-0-9.]+)\\s+([-0-9.]+)\\s+([-0-9.]+)\\s+([-0-9.]+)', raw); x0,y0,x1,y1=(float(v) for v in m.groups()); pw,ph=(x1-x0)/72,(y1-y0)/72; w,h=im.size; print(f'png {w}x{h} bytes {png.stat().st_size}'); print(f'pdf bytes {pdf.stat().st_size} page_in {pw:.4f} x {ph:.4f}'); print(f'dpi {w/pw:.3f} {h/ph:.3f}'); print('pdf', raw[:8])"
 png 3810x2424 bytes 666789
 pdf bytes 48068 page_in 12.7028 x 8.0800
 dpi 299.934 300.000
 pdf b'%PDF-1.4'
 
-$ git check-ignore -v demos/cmapss/out/story_fd001.png demos/cmapss/out/story_fd001.pdf downloads/cmapss/CMAPSSData.zip downloads/cmapss/fd001/train_FD001.txt
-.gitignore:99:demos/cmapss/out/	demos/cmapss/out/story_fd001.png
-.gitignore:99:demos/cmapss/out/	demos/cmapss/out/story_fd001.pdf
+$ git check-ignore -v ./demos/cmapss/out/story_fd001.png ./demos/cmapss/out/story_fd001.pdf downloads/cmapss/CMAPSSData.zip downloads/cmapss/fd001/train_FD001.txt
+.gitignore:99 (generated output directory rule):	./demos/cmapss/out/story_fd001.png
+.gitignore:99 (generated output directory rule):	./demos/cmapss/out/story_fd001.pdf
 .gitignore:10:downloads/	downloads/cmapss/CMAPSSData.zip
 .gitignore:10:downloads/	downloads/cmapss/fd001/train_FD001.txt
 

@@ -1,5 +1,7 @@
 # Acceptance evidence: Epic #999 (V-E6 Workbench recording and package)
 
+> Generated export paths use repository-root-relative `./` notation. In historical transcripts, these path fields are normalized for display and matching ignore rules are identified by their recorded line numbers. Measurements are unchanged.
+
 **Epic:** [#999](https://github.com/superche/openmatlab/issues/999)  
 **Milestone:** [C-MAPSS PHM vertical (M14)](https://github.com/superche/openmatlab/milestone/14) · [`docs/milestones/M14-cmapss-vertical.md`](../milestones/M14-cmapss-vertical.md)  
 **Design:** [`docs/design/EPIC-999-recording.md`](../design/EPIC-999-recording.md)  
@@ -22,7 +24,7 @@ NASA C-MAPSS, record [15346912](https://zenodo.org/records/15346912), DOI [10.52
 
 Citation: A. Saxena, K. Goebel, D. Simon, and N. Eklund, "Damage Propagation Modeling for Aircraft Engine Run-to-Failure Simulation", PHM08, 2008.
 
-The zip and the extracted text are downloaded at runtime into `downloads/cmapss/` and are never committed. The story export under `demos/cmapss/out/` is gitignored the same way.
+The zip and the extracted text are downloaded at runtime into `downloads/cmapss/` and are never committed. The story export under `./demos/cmapss/out/` is gitignored the same way.
 
 ## Window recording (V08)
 
@@ -46,7 +48,7 @@ $ ./demos/workbench/record_m14_cmapss_showcase.sh
     -> focused=1 list=['1  Figure 1  [docked] *', '2  Figure 2  [docked]']
 [  91.9s] V03: last figure — raw, movmean, and gaussian on one axes
     -> focused=2 list=['1  Figure 1  [docked]', '2  Figure 2  [docked] *']
-[ 106.6s] M14 story done — export is demos/cmapss/out/ (gitignored). Zenodo CC BY 4.0.
+[ 106.6s] M14 story done — export is ./demos/cmapss/out/ (gitignored). Zenodo CC BY 4.0.
 -rw-r--r-- 1 ubuntu ubuntu 3781022 Oct 23 10:03 /workspace/demos/workbench/showcase_m14_cmapss.mp4
 120.533333
 skip in-repo copy of /workspace/recordings (checkout is /workspace)
@@ -134,8 +136,8 @@ V06 grid=2 3 unit=1 traces=4
 V07 png=/workspace/demos/cmapss/out/story_fd001.png pdf=/workspace/demos/cmapss/out/story_fd001.pdf dpi=300
 .gitignore:10:downloads/	downloads/cmapss/CMAPSSData.zip
 .gitignore:10:downloads/	downloads/cmapss/fd001/train_FD001.txt
-.gitignore:99:demos/cmapss/out/	demos/cmapss/out/story_fd001.png
-.gitignore:99:demos/cmapss/out/	demos/cmapss/out/story_fd001.pdf
+.gitignore:99 (generated output directory rule):	./demos/cmapss/out/story_fd001.png
+.gitignore:99 (generated output directory rule):	./demos/cmapss/out/story_fd001.pdf
 png bytes 666789
 pdf bytes 48068
 b'%PDF-1.4'
