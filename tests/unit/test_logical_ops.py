@@ -75,3 +75,53 @@ def test_nan_to_logical_errors():
 def test_unary_not_in_matrix_literal_separates_elements():
     assert _x("[1 ~0 ~1]")[1] == [1.0, 1.0, 0.0]
     assert _x("[1 ~= 0]")[1] == [True]
+
+
+@pytest.mark.parametrize(
+    "expr, expected",
+    [
+        ("0 && NaN", False),
+        ("1 || NaN", True),
+        ("1 && -0", False),
+        ("0 || -Inf", True),
+        ("1 && true(1,1)", True),
+        ("false(1,1) || 0", False),
+        ("int8(0) || 1", True),
+        ("1 && single(2)", True),
+        ("0 || (0+1i)", True),
+    ],
+)
+def test_short_circuit_scalar_types(expr, expected):
+    dtype, vals = _x(expr)
+    assert dtype == np.bool_
+    assert vals == [expected]
+
+
+@pytest.mark.parametrize("expr", ["NaN && 0", "0 || NaN", "1 && (NaN+1i)"])
+def test_short_circuit_reached_nan_errors(expr):
+    with pytest.raises(EvalError, match="NaN's cannot be converted to logicals"):
+        _x(expr)
+
+
+def test_short_circuit_evaluates_only_reached_operands_once(tmp_path):
+    (tmp_path / "probe_short_circuit.m").write_text(
+        "function r = probe_short_circuit(v)\n"
+        "global probe_count; probe_count = probe_count + 1; r = v;\nend\n",
+        encoding="utf-8",
+    )
+    s = Session.create_default()
+    r = ReplSession(s)
+    r.run_line(f"addpath('{tmp_path.as_posix()}'); global probe_count; probe_count = 0;")
+    r.run_line(
+        "a = probe_short_circuit(0) && probe_short_circuit(1);"
+        "b = probe_short_circuit(1) || probe_short_circuit(0);"
+        "c = probe_short_circuit(1) && probe_short_circuit(1);"
+        "d = probe_short_circuit(0) || probe_short_circuit(0);"
+        "after = probe_count;"
+    )
+    assert s.workspace.get("after").backend_buffer().item() == 6
+    for name, expected in zip("abcd", (False, True, True, False)):
+        result = s.workspace.get(name)
+        assert result.matlab_class() == "logical"
+        assert result.shape == (1, 1)
+        assert result.backend_buffer().item() == expected

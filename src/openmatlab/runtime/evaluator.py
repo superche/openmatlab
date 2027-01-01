@@ -1968,7 +1968,13 @@ class Evaluator:
 
     def _eval_short_circuit(self, expr: ast.BinOp) -> Array:
         def scalar(side: ast.Expr) -> bool:
-            b = self._bool_buf(self.eval_expr(side))
+            value = self.eval_expr(side)
+            bit = _scalar_logic(value)
+            if bit is _NAN_LOGIC:
+                raise EvalError("NaN's cannot be converted to logicals.")
+            if bit is not None:
+                return bit
+            b = self._bool_buf(value)
             if b.size != 1:
                 raise EvalError(
                     f"Operands to the {expr.op} operator must be convertible to "
@@ -1978,8 +1984,8 @@ class Evaluator:
 
         left = scalar(expr.left)
         if (expr.op == "&&" and not left) or (expr.op == "||" and left):
-            return self._logical(left)
-        return self._logical(scalar(expr.right))
+            return _NDArrayValue.from_logical(left)
+        return _NDArrayValue.from_logical(scalar(expr.right))
 
     def _eval_matrix(self, expr: ast.MatrixLiteral) -> Value:
         """[a b; c d]: horzcat each row, then vertcat rows (MATLAB rules).
