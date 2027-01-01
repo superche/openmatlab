@@ -105,22 +105,23 @@ def test_short_circuit_reached_nan_errors(expr):
 
 def test_short_circuit_evaluates_only_reached_operands_once(tmp_path):
     (tmp_path / "probe_short_circuit.m").write_text(
-        "function r = probe_short_circuit(v)\n"
-        "global probe_count; probe_count = probe_count + 1; r = v;\nend\n",
+        "function r = probe_short_circuit(tag, v)\n"
+        "global probe_count probe_trace; probe_count = probe_count + 1; probe_trace = 10 * probe_trace + tag; r = v;\nend\n",
         encoding="utf-8",
     )
     s = Session.create_default()
     r = ReplSession(s)
-    r.run_line(f"addpath('{tmp_path.as_posix()}'); global probe_count; probe_count = 0;")
+    r.run_line(f"addpath('{tmp_path.as_posix()}'); global probe_count probe_trace; probe_count = 0; probe_trace = 0;")
     r.run_line(
-        "a = probe_short_circuit(0) && probe_short_circuit(1);"
-        "b = probe_short_circuit(1) || probe_short_circuit(0);"
-        "c = probe_short_circuit(1) && probe_short_circuit(1);"
-        "d = probe_short_circuit(0) || probe_short_circuit(0);"
-        "after = probe_count;"
+        "a = probe_short_circuit(1, 0) && probe_short_circuit(2, 1);"
+        "b = probe_short_circuit(3, 1) || probe_short_circuit(4, 0);"
+        "c = probe_short_circuit(5, 1) && probe_short_circuit(6, 0);"
+        "d = probe_short_circuit(7, 0) || probe_short_circuit(8, 1);"
+        "after = probe_count; trace = probe_trace;"
     )
     assert s.workspace.get("after").backend_buffer().item() == 6
-    for name, expected in zip("abcd", (False, True, True, False)):
+    assert s.workspace.get("trace").backend_buffer().item() == 135678
+    for name, expected in zip("abcd", (False, True, False, True)):
         result = s.workspace.get(name)
         assert result.matlab_class() == "logical"
         assert result.shape == (1, 1)
