@@ -80,6 +80,7 @@ class _ReturnSignal(Exception):
 _AST_NUM, _AST_BINOP, _AST_NAME = ast.NumberLiteral, ast.BinOp, ast.Name
 _AST_INDEX, _AST_CALL = ast.IndexExpr, ast.CallExpr
 _SUBS_NODES = (ast.FieldExpr, ast.IndexExpr, ast.CallExpr, ast.CellIndexExpr)
+_UNBOUND = object()
 
 
 def _is_class_obj(v) -> bool:
@@ -392,29 +393,28 @@ class Evaluator:
             except KeyError:
                 pass  # unbound: the general path below resolves i/j, scripts and functions
         if t is _AST_INDEX or t is _AST_CALL:
-            r = self._fast_scalar_index(expr)
-            if r is not None:
-                return r
+            tgt = expr.target if t is _AST_INDEX else expr.func
+            args = expr.indices if t is _AST_INDEX else expr.args
+            if type(tgt) is _AST_NAME:
+                try:
+                    bound = self.workspace.get(tgt.id)
+                except KeyError:
+                    bound = _UNBOUND
+                if bound is _UNBOUND:
+                    # Unbound names are functions or missing, not subsref targets.
+                    return self._eval_call_or_index(tgt, list(args))
+                if type(bound) is _NDArrayValue:
+                    r = self._fast_scalar_index(bound, args)
+                    if r is not None:
+                        return r
+                    return self._eval_call_or_index(tgt, list(args))
         if isinstance(expr, _SUBS_NODES):  # subsref overloads (O-E4)
-            skip_subs = False
-            if t is _AST_INDEX or t is _AST_CALL:
-                tgt = expr.target if t is _AST_INDEX else expr.func
-                if type(tgt) is _AST_NAME:
-                    try:
-                        bound = self.workspace.get(tgt.id)
-                    except KeyError:
-                        # Unbound names are functions or missing; try_ref returns None.
-                        skip_subs = True
-                    else:
-                        if type(bound) is _NDArrayValue:
-                            skip_subs = True
-            if not skip_subs:
-                r = _classdef_subs().try_ref(self, expr)
-                if r is not None:
-                    if not r:
-                        self._no_output = self.numerics.from_nested([])
-                        return self._no_output
-                    return r[0]
+            r = _classdef_subs().try_ref(self, expr)
+            if r is not None:
+                if not r:
+                    self._no_output = self.numerics.from_nested([])
+                    return self._no_output
+                return r[0]
         if isinstance(expr, ast.FuncHandleExpr):
             from openmatlab.runtime.function_handle import FunctionHandleValue
             name = expr.name
@@ -1324,7 +1324,7 @@ class Evaluator:
             for t in names:
                 self.workspace.clear(t)
 
-    def _fast_scalar_index(self, expr):
+    def _fast_scalar_index(self, a, args):
         """A(i) / A(i, j) on a plain numeric variable with real scalar subscripts.
 
         Subscripts may be names, literals, or pure scalar arithmetic (``k+1``).
@@ -1332,15 +1332,7 @@ class Evaluator:
         A failed pure subscript is evaluated again there; those expressions have
         no side effects.
         """
-        target = expr.target if type(expr) is _AST_INDEX else expr.func
-        args = expr.indices if type(expr) is _AST_INDEX else expr.args
-        if type(target) is not _AST_NAME or not 1 <= len(args) <= 2:
-            return None
-        try:
-            a = self.workspace.get(target.id)
-        except KeyError:
-            return None
-        if type(a) is not _NDArrayValue:
+        if not 1 <= len(args) <= 2:
             return None
         ks = []
         for e in args:
